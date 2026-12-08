@@ -1,0 +1,89 @@
+package app.artifold.ui
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.os.PersistableBundle
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import app.artifold.core.UnauthorizedException
+import kotlinx.coroutines.CancellationException
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PaperTopBar(
+    title: String,
+    onBack: (() -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    TopAppBar(
+        title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge) },
+        navigationIcon = {
+            if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+        },
+        actions = actions,
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+    )
+}
+
+/** Runs an API call and returns its error message, or null; a 401 already sends the app to sign-in. */
+suspend fun attempt(block: suspend () -> Unit): String? = try {
+    block(); null
+} catch (e: CancellationException) {
+    throw e
+} catch (_: UnauthorizedException) {
+    null
+} catch (e: Exception) {
+    e.message ?: "Something went wrong."
+}
+
+fun relative(t: Instant): String {
+    val d = Duration.between(t, Instant.now())
+    return when {
+        d.toMinutes() < 1 -> "just now"
+        d.toMinutes() < 60 -> "${d.toMinutes()} min ago"
+        d.toHours() < 24 -> "${d.toHours()} h ago"
+        d.toDays() < 7 -> "${d.toDays()} d ago"
+        else -> DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withZone(ZoneId.systemDefault()).format(t)
+    }
+}
+
+fun dateTime(t: Instant): String =
+    DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withZone(ZoneId.systemDefault()).format(t)
+
+/** Copies [text], flagged sensitive so it stays out of clipboard previews (API keys, public links). */
+fun copy(ctx: Context, label: String, text: String) {
+    val clip = ClipData.newPlainText(label, text).apply {
+        description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+    }
+    ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+}
+
+fun shareText(ctx: Context, subject: String, text: String) = ctx.startActivity(
+    Intent.createChooser(
+        Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, subject).putExtra(Intent.EXTRA_TEXT, text),
+        null,
+    ),
+)
+
+@Composable
+fun ErrorText(error: String?, modifier: Modifier = Modifier) {
+    if (error != null) Text(error, modifier, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+}

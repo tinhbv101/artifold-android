@@ -1,0 +1,66 @@
+package app.artifold.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import app.artifold.AppModel
+import app.artifold.core.Page
+import app.artifold.core.Version
+
+sealed interface Screen {
+    data object Pages : Screen
+    data class Detail(val id: String) : Screen
+    data class Upload(val page: Page?) : Screen
+    data class VersionPreview(val page: Page, val version: Version) : Screen
+    data object Settings : Screen
+    data object Keys : Screen
+    data object Members : Screen
+}
+
+/** A plain back stack; screens below the top keep their saveable state (tab, search, scroll). */
+class Nav {
+    val stack = mutableStateListOf<Screen>(Screen.Pages)
+    val top get() = stack.last()
+    fun push(s: Screen) = stack.add(s)
+    fun pop() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
+    fun replaceTop(s: Screen) { stack[stack.lastIndex] = s }
+}
+
+@Composable
+fun Root(model: AppModel) {
+    when {
+        model.starting -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), Alignment.Center) {
+            CircularProgressIndicator()
+        }
+        model.user == null -> SignInScreen(model)
+        else -> SignedIn(model)
+    }
+}
+
+@Composable
+private fun SignedIn(model: AppModel) {
+    val nav = remember { Nav() }
+    val holder = rememberSaveableStateHolder()
+    BackHandler(nav.stack.size > 1) { nav.pop() }
+    val top = nav.top
+    holder.SaveableStateProvider(top.toString()) {
+        when (top) {
+            Screen.Pages -> PagesScreen(model, nav)
+            is Screen.Detail -> PageScreen(model, nav, top.id)
+            is Screen.Upload -> UploadScreen(model, nav, top.page)
+            is Screen.VersionPreview -> VersionPreviewScreen(model, nav, top.page, top.version)
+            Screen.Settings -> SettingsScreen(model, nav)
+            Screen.Keys -> KeysScreen(model, nav)
+            Screen.Members -> MembersScreen(model, nav)
+        }
+    }
+}

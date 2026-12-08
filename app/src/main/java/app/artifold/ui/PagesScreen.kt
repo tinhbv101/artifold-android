@@ -1,0 +1,219 @@
+package app.artifold.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.Apartment
+import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.artifold.AppModel
+import app.artifold.core.Page
+import app.artifold.core.PageTab
+import app.artifold.core.Visibility
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PagesScreen(model: AppModel, nav: Nav) {
+    var tab by rememberSaveable { mutableStateOf(PageTab.Mine) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var pages by remember { mutableStateOf<List<Page>?>(null) }
+    var refreshing by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val grid = rememberLazyGridState()
+
+    suspend fun load() {
+        error = attempt { pages = model.api.pages(tab, query.trim()) }
+    }
+
+    LaunchedEffect(tab, query) {
+        if (query.isNotEmpty()) delay(300)
+        load()
+    }
+
+    val heading = when (tab) {
+        PageTab.Mine -> "Your pages"
+        PageTab.Shared -> "Shared with you"
+        PageTab.Team -> "Team pages"
+        PageTab.Trash -> "Trash"
+    }
+
+    Scaffold(
+        topBar = {
+            PaperTopBar(heading, actions = {
+                IconButton(onClick = { nav.push(Screen.Settings) }) { Icon(Icons.Outlined.AccountCircle, "Settings") }
+                IconButton(onClick = { nav.push(Screen.Upload(null)) }) { Icon(Icons.Filled.Add, "New page") }
+            })
+        },
+    ) { inner ->
+        Column(Modifier.padding(inner).fillMaxSize()) {
+            OutlinedTextField(
+                query, { query = it },
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                placeholder = { Text("Search") },
+                leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    unfocusedContainerColor = cardColor, focusedContainerColor = cardColor,
+                ),
+            )
+            PrimaryTabRow(tab.ordinal, containerColor = MaterialTheme.colorScheme.background) {
+                PageTab.entries.forEach { t ->
+                    Tab(tab == t, { tab = t; pages = null }, text = { Text(t.title) }, unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            PullToRefreshBox(
+                refreshing,
+                { scope.launch { refreshing = true; load(); refreshing = false } },
+                Modifier.fillMaxSize(),
+            ) {
+                LazyVerticalGrid(
+                    GridCells.Adaptive(160.dp),
+                    Modifier.fillMaxSize(),
+                    state = grid,
+                    contentPadding = PaddingValues(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    if (error != null) item(span = { GridItemSpan(maxLineSpan) }) { ErrorText(error) }
+                    val list = pages
+                    if (list != null && list.isEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }) { Empty(tab, query) }
+                    }
+                    items(list.orEmpty(), key = { it.id }) { page ->
+                        PageCard(page, onOpen = { nav.push(Screen.Detail(page.id)) }) { action ->
+                            scope.launch {
+                                error = attempt {
+                                    when (action) {
+                                        CardAction.Pin -> model.api.setPinned(page.id, !page.pinned)
+                                        CardAction.Trash -> model.api.trash(page.id)
+                                        CardAction.Restore -> model.api.restore(page.id)
+                                    }
+                                }
+                                load()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Empty(tab: PageTab, query: String) {
+    val hint = when (tab) {
+        PageTab.Mine -> "Publish from Claude Code, or tap + to upload."
+        PageTab.Shared -> "Pages people share with you show up here."
+        PageTab.Team -> "Pages shared with the whole team show up here."
+        PageTab.Trash -> "Trashed pages show up here."
+    }
+    Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(if (query.isEmpty()) "No pages yet" else "No matches", style = MaterialTheme.typography.titleLarge)
+        Text(hint, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.padding(8.dp))
+    }
+}
+
+private enum class CardAction { Pin, Trash, Restore }
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PageCard(page: Page, onOpen: () -> Unit, onAction: (CardAction) -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Box {
+        Card(
+            Modifier.fillMaxWidth().combinedClickable(onLongClickLabel = "More actions", onLongClick = { menu = true }, onClick = onOpen),
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(containerColor = cardColor),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        ) {
+            Box {
+                Thumbnail(page)
+                if (page.pinned) {
+                    Surface(Modifier.align(Alignment.TopEnd).padding(6.dp), shape = CircleShape, color = cardColor) {
+                        Icon(Icons.Filled.PushPin, "Pinned", Modifier.padding(5.dp).size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+            Column(Modifier.padding(10.dp)) {
+                Text(page.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    "${page.owner.display} · ${relative(page.updatedAt)}",
+                    style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val (label, icon) = when (page.visibility) {
+                        Visibility.Private -> "Only you" to Icons.Outlined.Lock
+                        Visibility.Shared -> "Shared" to Icons.Outlined.Group
+                        Visibility.Team -> "Team" to Icons.Outlined.Apartment
+                    }
+                    Icon(icon, null, Modifier.size(12.dp), tint = muted)
+                    Text(" $label", style = MaterialTheme.typography.labelSmall, color = muted)
+                }
+            }
+        }
+        DropdownMenu(menu, { menu = false }) {
+            @Composable fun item(text: String, a: CardAction) = DropdownMenuItem({ Text(text) }, { menu = false; onAction(a) })
+            if (page.deletedAt == null) {
+                item(if (page.pinned) "Unpin" else "Pin", CardAction.Pin)
+                if (page.isOwner) item("Move to Trash", CardAction.Trash)
+            } else if (page.isOwner) {
+                item("Restore", CardAction.Restore)
+            }
+        }
+    }
+}

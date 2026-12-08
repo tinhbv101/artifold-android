@@ -1,0 +1,161 @@
+package app.artifold.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Comment
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.OpenInBrowser
+import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BottomAppBar
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import app.artifold.AppModel
+import app.artifold.core.Page
+import kotlinx.coroutines.launch
+
+private enum class Sheet { Share, Comments, Versions }
+
+@Composable
+fun PageScreen(model: AppModel, nav: Nav, id: String) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var page by remember { mutableStateOf<Page?>(null) }
+    var frameUrl by remember { mutableStateOf<String?>(null) }
+    var loadedAt by remember { mutableLongStateOf(0L) }
+    var refreshAfterMs by remember { mutableLongStateOf(600_000L) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var sheet by remember { mutableStateOf<Sheet?>(null) }
+    var menu by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf<String?>(null) }
+
+    suspend fun load() {
+        error = attempt {
+            val d = model.api.page(id)
+            // Each fetch signs a new URL; reload only for a new version so pin and rename keep the reader's place.
+            if (frameUrl == null || d.page.version != page?.version) {
+                frameUrl = d.frameUrl
+                refreshAfterMs = d.refreshAfterMs
+                loadedAt = System.currentTimeMillis()
+            }
+            page = d.page
+        }
+    }
+
+    fun act(block: suspend () -> Unit) = scope.launch { error = attempt(block) }
+
+    LaunchedEffect(id) { load() }
+    // Like the web: swap in a fresh signed URL when coming back after it may have expired.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (frameUrl != null && System.currentTimeMillis() - loadedAt > refreshAfterMs) {
+            act {
+                val f = model.api.frameUrl(id)
+                frameUrl = f.url
+                refreshAfterMs = f.refreshAfterMs
+                loadedAt = System.currentTimeMillis()
+            }
+        }
+    }
+
+    val p = page
+    Scaffold(
+        topBar = {
+            PaperTopBar(p?.title.orEmpty(), onBack = nav::pop, actions = {
+                if (p != null && (p.canEdit || p.isOwner)) {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
+                    DropdownMenu(menu, { menu = false }) {
+                        if (p.canEdit) {
+                            DropdownMenuItem({ Text("Rename") }, { menu = false; renaming = p.title })
+                            DropdownMenuItem({ Text("New version") }, { menu = false; nav.push(Screen.Upload(p)) })
+                        }
+                        if (p.isOwner && p.deletedAt == null) {
+                            DropdownMenuItem({ Text("Move to Trash") }, {
+                                menu = false
+                                act { model.api.trash(id); nav.pop() }
+                            })
+                        } else if (p.isOwner) {
+                            DropdownMenuItem({ Text("Restore") }, { menu = false; act { model.api.restore(id); load() } })
+                        }
+                    }
+                }
+            })
+        },
+        bottomBar = {
+            if (p != null) BottomAppBar(containerColor = cardColor) {
+                if (p.deletedAt == null) {
+                    IconButton({ act { model.api.setPinned(id, !p.pinned); load() } }, Modifier.weight(1f)) {
+                        Icon(if (p.pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin, if (p.pinned) "Unpin" else "Pin")
+                    }
+                    IconButton({ sheet = Sheet.Share }, Modifier.weight(1f)) { Icon(Icons.Outlined.PersonAdd, "Share") }
+                    IconButton({ sheet = Sheet.Comments }, Modifier.weight(1f)) { Icon(Icons.AutoMirrored.Outlined.Comment, "Comments") }
+                }
+                IconButton({ sheet = Sheet.Versions }, Modifier.weight(1f)) { Icon(Icons.Outlined.History, "Versions") }
+                IconButton({ act { ContentPolicy.openExternally(ctx, model.api.frameUrl(id).url.toUri()) } }, Modifier.weight(1f)) {
+                    Icon(Icons.Outlined.OpenInBrowser, "Open in browser")
+                }
+            }
+        },
+    ) { inner ->
+        Box(Modifier.padding(inner).fillMaxSize(), Alignment.Center) {
+            val url = frameUrl
+            when {
+                url != null -> ContentWebView(url, Modifier.fillMaxSize())
+                error != null -> Text("Can't open this page\n$error", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else -> CircularProgressIndicator()
+            }
+            if (url != null && error != null) {
+                ErrorText(error, Modifier.align(Alignment.TopCenter).padding(8.dp))
+            }
+        }
+    }
+
+    if (p != null) when (sheet) {
+        Sheet.Share -> ShareSheet(model, p) { sheet = null }
+        Sheet.Comments -> CommentsSheet(model, p) { sheet = null }
+        Sheet.Versions -> VersionsSheet(model, p, onOpen = { v -> sheet = null; nav.push(Screen.VersionPreview(p, v)) }) { sheet = null }
+        null -> {}
+    }
+
+    renaming?.let { title ->
+        AlertDialog(
+            onDismissRequest = { renaming = null },
+            title = { Text("Rename page") },
+            text = { OutlinedTextField(title, { renaming = it }, singleLine = true) },
+            confirmButton = {
+                TextButton({
+                    renaming = null
+                    act { page = model.api.rename(id, title.trim()) }
+                }, enabled = title.isNotBlank()) { Text("Save") }
+            },
+            dismissButton = { TextButton({ renaming = null }) { Text("Cancel") } },
+        )
+    }
+}

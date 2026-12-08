@@ -1,0 +1,171 @@
+package app.artifold.core
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.HttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import java.io.IOException
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+class UnauthorizedException : Exception("Your session has ended. Please sign in again.")
+class ApiException(val status: Int, message: String) : Exception(message)
+
+/** Client for `/api/v1`. Auth is the bearer token only; OkHttp keeps no cookies by default. */
+class ApiClient(
+    val baseUrl: HttpUrl,
+    val tokens: TokenStore,
+    private val http: OkHttpClient = OkHttpClient(),
+    /** Called after a 401 has cleared the stored token. */
+    private val onUnauthorized: () -> Unit = {},
+) {
+    private val jsonType = "application/json".toMediaType()
+
+    suspend fun send(
+        method: String,
+        path: List<String>,
+        query: Map<String, String> = emptyMap(),
+        body: RequestBody? = null,
+    ): String {
+        val url = baseUrl.newBuilder().addPathSegments("api/v1").apply {
+            path.forEach { addPathSegment(it) }
+            query.forEach { (k, v) -> addQueryParameter(k, v) }
+        }.build()
+        val used = tokens.token
+        val req = Request.Builder().url(url)
+            .header("Accept", "application/json")
+            .apply { if (used != null) header("Authorization", "Bearer $used") }
+            .method(method, body ?: if (method in setOf("POST", "PUT", "PATCH")) ByteArray(0).toRequestBody() else null)
+            .build()
+        http.newCall(req).await().use { resp ->
+            val text = withContext(Dispatchers.IO) { resp.body.string() }
+            if (resp.code == 401) {
+                // A late 401 for an old token must not end a session started since.
+                if (tokens.token == used) {
+                    tokens.token = null
+                    onUnauthorized()
+                }
+                throw UnauthorizedException()
+            }
+            if (!resp.isSuccessful) {
+                val msg = runCatching { json.decodeFromString<JsonObject>(text)["error"]?.jsonPrimitive?.content }.getOrNull()
+                throw ApiException(resp.code, msg ?: "Request failed (${resp.code})")
+            }
+            return text
+        }
+    }
+
+    private suspend inline fun <reified T> call(
+        method: String,
+        vararg path: String,
+        query: Map<String, String> = emptyMap(),
+        body: RequestBody? = null,
+    ): T = json.decodeFromString(send(method, path.toList(), query, body))
+
+    private fun jsonBody(vararg fields: Pair<String, String>) =
+        JsonObject(fields.associate { it.first to JsonPrimitive(it.second) }).toString().toRequestBody(jsonType)
+
+    // Endpoints
+
+    suspend fun exchange(code: String, verifier: String): TokenResponse =
+        call("POST", "auth", "token", body = jsonBody("code" to code, "code_verifier" to verifier))
+
+    suspend fun logout() { send("DELETE", listOf("auth", "session")) }
+    suspend fun me(): User = call("GET", "me")
+
+    suspend fun pages(tab: PageTab, q: String = ""): List<Page> {
+        val query = buildMap { put("tab", tab.wire); if (q.isNotEmpty()) put("q", q) }
+        return call<PagesR>("GET", "pages", query = query).pages
+    }
+
+    suspend fun page(id: String): PageDetail {
+        val text = send("GET", listOf("pages", id))
+        val f = json.decodeFromString<FrameFields>(text)
+        return PageDetail(json.decodeFromString(text), f.frameUrl, f.refreshAfterMs)
+    }
+
+    suspend fun frameUrl(id: String): FrameUrl = call("GET", "pages", id, "frame-url")
+
+    suspend fun createPage(title: String, files: List<UploadFile>): Page =
+        call("POST", "pages", body = multipart(mapOf("title" to title), files))
+
+    suspend fun newVersion(id: String, baseVersion: Int, title: String?, files: List<UploadFile>): Page {
+        val fields = buildMap { put("base_version", baseVersion.toString()); if (!title.isNullOrBlank()) put("title", title) }
+        return call("POST", "pages", id, "versions", body = multipart(fields, files))
+    }
+
+    suspend fun versions(id: String): List<Version> = call<VersionsR>("GET", "pages", id, "versions").versions
+    suspend fun restoreVersion(id: String, v: Int): Page = call("POST", "pages", id, "versions", v.toString(), "restore")
+    suspend fun rename(id: String, title: String): Page = call("PATCH", "pages", id, body = jsonBody("title" to title))
+    suspend fun trash(id: String) { send("DELETE", listOf("pages", id)) }
+    suspend fun restore(id: String): Page = call("POST", "pages", id, "restore")
+    suspend fun setPinned(id: String, on: Boolean) { send(if (on) "PUT" else "DELETE", listOf("pages", id, "pin")) }
+
+    suspend fun comments(id: String): List<Comment> = call<CommentsR>("GET", "pages", id, "comments").comments
+    suspend fun addComment(id: String, body: String): Comment =
+        call("POST", "pages", id, "comments", body = jsonBody("body" to body))
+    suspend fun deleteComment(id: String, cid: Long) { send("DELETE", listOf("pages", id, "comments", cid.toString())) }
+
+    suspend fun sharing(id: String): Sharing = call("GET", "pages", id, "sharing")
+    suspend fun share(id: String, email: String, role: String) {
+        send("PUT", listOf("pages", id, "shares"), body = jsonBody("email" to email, "role" to role))
+    }
+    suspend fun unshare(id: String, email: String) { send("DELETE", listOf("pages", id, "shares", email)) }
+    suspend fun setTeamAccess(id: String, role: String) {
+        send("PUT", listOf("pages", id, "team-access"), body = jsonBody("role" to role))
+    }
+    suspend fun setPublicLink(id: String, on: Boolean): String? {
+        if (!on) { send("DELETE", listOf("pages", id, "public-link")); return null }
+        return call<PublicR>("PUT", "pages", id, "public-link").publicUrl
+    }
+    suspend fun emails(q: String): List<String> = call<EmailsR>("GET", "emails", query = mapOf("q" to q)).emails
+
+    suspend fun keys(): List<ApiKey> = call<KeysR>("GET", "keys").keys
+    suspend fun createKey(name: String): NewKey = call("POST", "keys", body = jsonBody("name" to name))
+    suspend fun deleteKey(id: Long) { send("DELETE", listOf("keys", id.toString())) }
+
+    suspend fun members(): Members = call("GET", "admin", "whitelist")
+    suspend fun addMember(email: String) { send("POST", listOf("admin", "whitelist"), body = jsonBody("email" to email)) }
+    suspend fun removeMember(email: String) { send("DELETE", listOf("admin", "whitelist", email)) }
+
+    companion object {
+        val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
+
+        /** multipart/form-data; each file's relative path goes in `filename` so folders survive. */
+        fun multipart(fields: Map<String, String>, files: List<UploadFile>): MultipartBody =
+            MultipartBody.Builder().setType(MultipartBody.FORM).apply {
+                fields.forEach { (k, v) -> addFormDataPart(k, v) }
+                val octet = "application/octet-stream".toMediaType()
+                files.forEach { addFormDataPart("files", it.path, it.bytes.toRequestBody(octet)) }
+            }.build()
+    }
+}
+
+@Serializable private class PagesR(val pages: List<Page>)
+@Serializable private class VersionsR(val versions: List<Version>)
+@Serializable private class CommentsR(val comments: List<Comment>)
+@Serializable private class KeysR(val keys: List<ApiKey>)
+@Serializable private class EmailsR(val emails: List<String>)
+@Serializable private class PublicR(@kotlinx.serialization.SerialName("public_url") val publicUrl: String)
+
+private suspend fun Call.await(): Response = suspendCancellableCoroutine { cont ->
+    enqueue(object : Callback {
+        override fun onResponse(call: Call, response: Response) = cont.resume(response) { _, r, _ -> r.close() }
+        override fun onFailure(call: Call, e: IOException) = cont.resumeWithException(e)
+    })
+    cont.invokeOnCancellation { cancel() }
+}
