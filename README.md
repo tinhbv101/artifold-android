@@ -1,6 +1,7 @@
 # Artifold for Android
 
-Kotlin, Jetpack Compose and Material 3 (Paper theme). minSdk 26, target/compile SDK 36. Application ID `app.artifold`.
+Kotlin, Jetpack Compose and Material 3 (Paper theme). minSdk 26, target/compile SDK 36. Application ID `app.artifold`. It talks to the `/api/v1` API of the
+[Artifold server](https://github.com/tinhbv101/artifold); see the [mobile design](https://github.com/tinhbv101/artifold/blob/main/docs/superpowers/specs/2026-12-07-mobile-apps-design.md).
 
 ## Setup
 
