@@ -12,7 +12,6 @@ import androidx.compose.runtime.DisposableEffect
 import app.artifold.ui.ArtifoldTheme
 import app.artifold.ui.Root
 import app.artifold.ui.ThemeMode
-import app.artifold.ui.ThumbnailRenderer
 
 class MainActivity : ComponentActivity() {
     private lateinit var model: AppModel
@@ -21,7 +20,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         model = (application as ArtifoldApplication).model(BuildConfig.DEBUG && intent.getBooleanExtra("mock", false))
         if (savedInstanceState == null) handle(intent)
-        ThumbnailRenderer.attach(this)
         setContent {
             val dark = when (model.theme) {
                 ThemeMode.System -> isSystemInDarkTheme()
@@ -41,11 +39,6 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handle(intent)
-    }
-
-    override fun onDestroy() {
-        ThumbnailRenderer.detach(this)
-        super.onDestroy()
     }
 
     private fun handle(intent: Intent) {

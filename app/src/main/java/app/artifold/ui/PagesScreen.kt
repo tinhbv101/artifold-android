@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.artifold.AppModel
+import app.artifold.core.ApiClient
 import app.artifold.core.Page
 import app.artifold.core.PageTab
 import app.artifold.core.Visibility
@@ -134,7 +135,7 @@ fun PagesScreen(model: AppModel, nav: Nav) {
                         item(span = { GridItemSpan(maxLineSpan) }) { Empty(tab, query) }
                     }
                     items(list.orEmpty(), key = { it.id }) { page ->
-                        PageCard(page, onOpen = { nav.push(Screen.Detail(page.id)) }) { action ->
+                        PageCard(page, model.api, onOpen = { nav.push(Screen.Detail(page.id)) }) { action ->
                             scope.launch {
                                 error = attempt {
                                     when (action) {
@@ -171,7 +172,7 @@ private enum class CardAction { Pin, Trash, Restore }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun PageCard(page: Page, onOpen: () -> Unit, onAction: (CardAction) -> Unit) {
+private fun PageCard(page: Page, api: ApiClient, onOpen: () -> Unit, onAction: (CardAction) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Box {
@@ -182,7 +183,7 @@ private fun PageCard(page: Page, onOpen: () -> Unit, onAction: (CardAction) -> U
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         ) {
             Box {
-                Thumbnail(page)
+                Thumbnail(page, api)
                 page.kindLabel?.let {
                     Surface(Modifier.align(Alignment.TopStart).padding(6.dp), shape = RoundedCornerShape(6.dp), color = cardColor) {
                         Text(it, Modifier.padding(horizontal = 6.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = muted)

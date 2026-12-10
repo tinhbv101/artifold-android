@@ -56,6 +56,24 @@ class ApiClient(
         return request("GET", u, null)
     }
 
+    /** GETs a signed thumbnail URL with no credentials; null on any failure so the caller retries on a later load. */
+    suspend fun thumbnail(url: String): ByteArray? {
+        val u = url.toHttpUrlOrNull() ?: return null
+        val req = Request.Builder().url(u).build()
+        return try {
+            // Closing an unread HTTP/2 body writes to the socket, so close it off the main thread too.
+            withContext(Dispatchers.IO) {
+                http.newCall(req).await().use { resp ->
+                    val src = resp.body.source()
+                    // Ask for one byte past the cap so an oversized body is detected without reading it all.
+                    if (resp.code != 200 || src.request(THUMB_MAX_BYTES + 1L)) null else src.readByteArray()
+                }
+            }
+        } catch (_: IOException) {
+            null
+        }
+    }
+
     private suspend fun request(method: String, url: HttpUrl, body: RequestBody?): ByteArray {
         val used = tokens.token
         val req = Request.Builder().url(url)
@@ -156,6 +174,7 @@ class ApiClient(
 
     companion object {
         val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
+        const val THUMB_MAX_BYTES = 2 * 1024 * 1024
 
         /** multipart/form-data; each file's relative path goes in `filename` so folders survive. */
         fun multipart(fields: Map<String, String>, files: List<UploadFile>): MultipartBody =

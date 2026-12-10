@@ -29,7 +29,7 @@ object DevHooks {
         "owner":{"email":"${p.owner.substringBefore(' ').lowercase()}@example.com","name":"${p.owner}"},
         "role":"owner","visibility":"${p.vis}","pinned":${p.pinned},
         "deleted_at":${if (p.trashed) "\"2026-12-06T09:00:00Z\"" else "null"},"updated_at":"2026-12-07T08:30:00Z",
-        "thumb_url":${if (p.trashed || p.kind != null) "null" else "\"$CONTENT/${p.id}/index.html\""},
+        "thumb_url":null,
         "export_url":${if (p.kind == "sheet") "\"$API/api/v1/pages/${p.id}/export.xlsx\"" else "null"},
         "kind":${if (p.kind == null) "null" else "\"${p.kind}\""}}"""
 

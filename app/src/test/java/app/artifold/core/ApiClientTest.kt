@@ -208,4 +208,32 @@ class ApiClientTest {
         try { api.download(sameHostOtherPort); fail() } catch (_: IllegalArgumentException) {}
         assertEquals(0, server.requestCount)
     }
+
+    @Test fun thumbnailSendsNoBearerOrCookie() = runTest {
+        server.enqueue(MockResponse().setBody(okio.Buffer().write(byteArrayOf(1, 2, 3))))
+        assertTrue(byteArrayOf(1, 2, 3).contentEquals(api.thumbnail(server.url("/t/p1/_thumb.jpg?sig=x").toString())))
+        val req = server.takeRequest()
+        assertNull(req.getHeader("Authorization"))
+        assertNull(req.getHeader("Cookie"))
+        assertEquals("/t/p1/_thumb.jpg?sig=x", req.path)
+    }
+
+    @Test fun thumbnailFailuresAreNull() = runTest {
+        enqueue("missing", 404)
+        assertNull(api.thumbnail(server.url("/t/a.jpg").toString()))
+        enqueue("gone", 401)
+        assertNull(api.thumbnail(server.url("/t/b.jpg").toString()))
+        assertEquals("t1", tokens.token) // a content-origin 401 is not a session end
+        assertEquals(0, unauthorizedCalls)
+        assertNull(api.thumbnail("not a url"))
+        assertNull(api.thumbnail("file:///etc/hosts"))
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test fun thumbnailOverSizeCapIsNull() = runTest {
+        server.enqueue(MockResponse().setBody(okio.Buffer().write(ByteArray(ApiClient.THUMB_MAX_BYTES + 1))))
+        assertNull(api.thumbnail(server.url("/t/big.jpg").toString()))
+        server.enqueue(MockResponse().setBody(okio.Buffer().write(ByteArray(ApiClient.THUMB_MAX_BYTES))))
+        assertEquals(ApiClient.THUMB_MAX_BYTES, api.thumbnail(server.url("/t/max.jpg").toString())?.size)
+    }
 }
