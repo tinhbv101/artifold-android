@@ -23,8 +23,8 @@ android {
         applicationId = "app.artifold"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
         buildConfigField("String", "BASE_URL", "\"$baseUrl\"")
     }
 
@@ -45,6 +45,8 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release")
+            // Release APKs are shared publicly, so they never carry a server address; users enter it on first launch.
+            buildConfigField("String", "BASE_URL", "\"\"")
         }
     }
 

@@ -17,7 +17,16 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -49,10 +58,27 @@ fun SignInScreen(model: AppModel) {
             ErrorText(model.error)
             if (model.canRetry) TextButton({ model.start() }) { Text("Try again") }
             Spacer(Modifier.weight(1f))
-            Button(onClick = { model.beginSignIn(ctx) }, Modifier.fillMaxWidth().height(50.dp)) {
-                Text("Sign in with Google", fontWeight = FontWeight.SemiBold)
+            if (!model.hasServer) {
+                var server by rememberSaveable { mutableStateOf("") }
+                OutlinedTextField(
+                    server, { server = it }, Modifier.fillMaxWidth(),
+                    label = { Text("Server address") }, placeholder = { Text("pages.example.com") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
+                    keyboardActions = KeyboardActions(onGo = { model.chooseServer(server) }),
+                )
+                Button(onClick = { model.chooseServer(server) }, Modifier.fillMaxWidth().height(50.dp), enabled = server.isNotBlank()) {
+                    Text("Continue", fontWeight = FontWeight.SemiBold)
+                }
+                Text("Ask your admin for your team's Artifold address.", color = muted, style = MaterialTheme.typography.bodySmall)
+            } else {
+                Button(onClick = { model.beginSignIn(ctx) }, Modifier.fillMaxWidth().height(50.dp)) {
+                    Text("Sign in with Google", fontWeight = FontWeight.SemiBold)
+                }
+                Text("Only members your admin has added can sign in.", color = muted, style = MaterialTheme.typography.bodySmall)
+                if (!model.isMock) TextButton({ model.forgetServer() }) {
+                    Text("Server: ${model.api.baseUrl.host} · Change", style = MaterialTheme.typography.bodySmall)
+                }
             }
-            Text("Only members your admin has added can sign in.", color = muted, style = MaterialTheme.typography.bodySmall)
         }
     }
 }

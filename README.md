@@ -44,7 +44,9 @@ cp local.properties.example local.properties   # set sdk.dir and artifold.baseUr
 ./gradlew testDebugUnitTest assembleDebug
 ```
 
-`artifold.baseUrl` goes into `BuildConfig.BASE_URL`. `local.properties` is gitignored.
+`artifold.baseUrl` goes into `BuildConfig.BASE_URL` for debug builds. `local.properties` is gitignored.
+Release builds carry no server address: on first launch the app asks for the server's https address
+(changeable from the sign-in screen).
 
 ### Try it without a server
 

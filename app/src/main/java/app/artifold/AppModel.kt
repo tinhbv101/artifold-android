@@ -19,12 +19,12 @@ import app.artifold.core.MemoryTokenStore
 import app.artifold.core.Pkce
 import app.artifold.core.UnauthorizedException
 import app.artifold.core.User
+import app.artifold.core.serverUrl
 import app.artifold.ui.ThemeMode
 import app.artifold.ui.ThumbnailCache
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
-import okhttp3.HttpUrl.Companion.toHttpUrl
 
 class AppModel(private val app: Application, val isMock: Boolean) {
     private val store = SecureStore(app)
@@ -32,10 +32,33 @@ class AppModel(private val app: Application, val isMock: Boolean) {
     private val main = Handler(Looper.getMainLooper())
     val scope = MainScope()
 
-    val api: ApiClient = if (isMock) {
-        DevHooks.mockApi(MemoryTokenStore()) ?: error("mock API is debug-only")
-    } else {
-        ApiClient(BuildConfig.BASE_URL.toHttpUrl(), store) { main.post { clearLocalData() } }
+    private var client by mutableStateOf(
+        if (isMock) DevHooks.mockApi(MemoryTokenStore()) ?: error("mock API is debug-only")
+        else serverUrl(settings.getString("server", null) ?: BuildConfig.BASE_URL)?.let(::clientFor),
+    )
+
+    /** Only read once a server is set: every screen past sign-in needs one. */
+    val api: ApiClient get() = client ?: error("no server set")
+    val hasServer get() = client != null
+
+    private fun clientFor(url: okhttp3.HttpUrl) = ApiClient(url, store) { main.post { clearLocalData() } }
+
+    /** Saves the server the user typed; false when it is not a valid https address. */
+    fun chooseServer(input: String): Boolean {
+        val url = serverUrl(input) ?: return false.also { error = "Enter the https address of your Artifold server." }
+        settings.edit { putString("server", url.toString()) }
+        error = null
+        client = clientFor(url)
+        return true
+    }
+
+    /** Forgets the server; only offered while signed out, and drops any token meant for the old one. */
+    fun forgetServer() {
+        client?.tokens?.token = null
+        store.pendingVerifier = null
+        settings.edit { remove("server") }
+        error = null
+        client = null
     }
 
     var user by mutableStateOf<User?>(null)
@@ -54,11 +77,12 @@ class AppModel(private val app: Application, val isMock: Boolean) {
     }
 
     /** True when a token is stored but the server could not be reached to confirm it. */
-    val canRetry get() = !starting && user == null && api.tokens.token != null
+    val canRetry get() = !starting && user == null && client?.tokens?.token != null
 
     fun start() = scope.launch {
         starting = true
-        if (api.tokens.token != null) {
+        val api = client
+        if (api?.tokens?.token != null) {
             try {
                 user = api.me()
             } catch (_: UnauthorizedException) {
