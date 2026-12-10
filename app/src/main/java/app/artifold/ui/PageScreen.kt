@@ -1,5 +1,6 @@
 package app.artifold.ui
 
+import android.widget.Toast
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -40,7 +41,11 @@ import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import app.artifold.AppModel
+import app.artifold.core.ApiClient
+import app.artifold.core.DownloadGate
+import app.artifold.core.MAX_EXPORT_BYTES
 import app.artifold.core.Page
+import app.artifold.core.safeFileName
 import app.artifold.core.isCompactHeight
 import app.artifold.core.exportFileName
 import app.artifold.core.needsFreshFrame
@@ -62,6 +67,7 @@ fun PageScreen(model: AppModel, nav: Nav, id: String) {
     var sheet by remember { mutableStateOf<Sheet?>(null) }
     var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<String?>(null) }
+    val exportGate = remember { DownloadGate(cooldownMs = 0) }
 
     suspend fun load() {
         error = attempt {
@@ -77,6 +83,16 @@ fun PageScreen(model: AppModel, nav: Nav, id: String) {
     }
 
     fun act(block: suspend () -> Unit) = scope.launch { error = attempt(block) }
+
+    // One export at a time: a render holds a server slot for up to 30 s.
+    fun export(block: suspend () -> Unit) {
+        if (!exportGate.tryStart()) {
+            error = "Another export is still running."
+            return
+        }
+        Toast.makeText(ctx, "Preparing export…", Toast.LENGTH_SHORT).show()
+        act { try { block() } finally { exportGate.finish() } }
+    }
 
     LaunchedEffect(id) { load() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -96,13 +112,22 @@ fun PageScreen(model: AppModel, nav: Nav, id: String) {
     Scaffold(
         topBar = {
             if (bars) PaperTopBar(p?.title.orEmpty(), onBack = nav::pop, actions = {
-                if (p != null && (p.canEdit || p.isOwner || p.exportUrl != null)) {
+                if (p != null && (p.canEdit || p.isOwner || p.exportUrl != null || p.exports.isNotEmpty())) {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
                     DropdownMenu(menu, { menu = false }) {
                         p.exportUrl?.let { url ->
                             DropdownMenuItem({ Text("Export .xlsx") }, {
                                 menu = false
-                                act { shareFile(ctx, exportFileName(p.title), XLSX, model.api.download(url)) }
+                                export { shareFile(ctx, exportFileName(p.title), XLSX, model.api.download(url), MAX_EXPORT_BYTES) }
+                            })
+                        }
+                        p.exports.filter { it in ApiClient.EXPORT_MIME }.forEach { format ->
+                            DropdownMenuItem({ Text("Export ${format.uppercase()}") }, {
+                                menu = false
+                                export {
+                                    val f = model.api.export(id, format)
+                                    shareFile(ctx, safeFileName(f.name ?: exportFileName(p.title, format), f.mime), f.mime, f.bytes, MAX_EXPORT_BYTES)
+                                }
                             })
                         }
                         if (p.canEdit) {

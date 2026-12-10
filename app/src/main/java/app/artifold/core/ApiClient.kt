@@ -10,6 +10,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
@@ -20,6 +21,7 @@ import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -35,6 +37,9 @@ class ApiClient(
     private val onUnauthorized: () -> Unit = {},
 ) {
     private val jsonType = "application/json".toMediaType()
+
+    // A server render takes up to 30 s; shares the connection pool with [http].
+    private val exportHttp by lazy { http.newBuilder().readTimeout(EXPORT_READ_TIMEOUT_MS, TimeUnit.MILLISECONDS).build() }
 
     suspend fun send(
         method: String,
@@ -56,6 +61,14 @@ class ApiClient(
         return request("GET", u, null)
     }
 
+    /** `GET /pages/{id}/export.{pdf|png}`; [ExportFile.name] is the server's Content-Disposition name. */
+    suspend fun export(id: String, format: String, max: Int = MAX_EXPORT_BYTES): ExportFile {
+        val mime = requireNotNull(EXPORT_MIME[format]) { "Unsupported export format." }
+        val url = baseUrl.newBuilder().addPathSegments("api/v1/pages").addPathSegment(id).addPathSegment("export.$format").build()
+        val (bytes, headers) = fetch("GET", url, null, exportHttp, max)
+        return ExportFile(dispositionFileName(headers["Content-Disposition"]), mime, bytes)
+    }
+
     /** GETs a signed thumbnail URL with no credentials; null on any failure so the caller retries on a later load. */
     suspend fun thumbnail(url: String): ByteArray? {
         val u = url.toHttpUrlOrNull() ?: return null
@@ -74,15 +87,22 @@ class ApiClient(
         }
     }
 
-    private suspend fun request(method: String, url: HttpUrl, body: RequestBody?): ByteArray {
+    private suspend fun request(method: String, url: HttpUrl, body: RequestBody?): ByteArray = fetch(method, url, body, http).first
+
+    private suspend fun fetch(method: String, url: HttpUrl, body: RequestBody?, client: OkHttpClient, max: Int? = null): Pair<ByteArray, Headers> {
         val used = tokens.token
         val req = Request.Builder().url(url)
             .header("Accept", "application/json")
             .apply { if (used != null) header("Authorization", "Bearer $used") }
             .method(method, body ?: if (method in setOf("POST", "PUT", "PATCH")) ByteArray(0).toRequestBody() else null)
             .build()
-        http.newCall(req).await().use { resp ->
-            val bytes = withContext(Dispatchers.IO) { resp.body.bytes() }
+        client.newCall(req).await().use { resp ->
+            val bytes = withContext(Dispatchers.IO) {
+                val src = resp.body.source()
+                // Ask for one byte past the cap so an oversized body fails without being read into memory.
+                if (max != null) require(!src.request(max + 1L)) { tooLarge(max) }
+                src.readByteArray()
+            }
             if (resp.code == 401) {
                 // A late 401 for an old token must not end a session started since.
                 if (tokens.token == used) {
@@ -95,7 +115,7 @@ class ApiClient(
                 val msg = runCatching { json.decodeFromString<JsonObject>(bytes.decodeToString())["error"]?.jsonPrimitive?.content }.getOrNull()
                 throw ApiException(resp.code, msg ?: "Request failed (${resp.code})")
             }
-            return bytes
+            return bytes to resp.headers
         }
     }
 
@@ -175,6 +195,8 @@ class ApiClient(
     companion object {
         val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
         const val THUMB_MAX_BYTES = 2 * 1024 * 1024
+        const val EXPORT_READ_TIMEOUT_MS = 60_000L
+        val EXPORT_MIME = mapOf("pdf" to "application/pdf", "png" to "image/png")
 
         /** multipart/form-data; each file's relative path goes in `filename` so folders survive. */
         fun multipart(fields: Map<String, String>, files: List<UploadFile>): MultipartBody =

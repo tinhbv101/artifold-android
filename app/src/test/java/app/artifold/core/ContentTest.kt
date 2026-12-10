@@ -94,6 +94,24 @@ class ContentTest {
         assertTrue(gate.tryStart())
     }
 
+    @Test fun exportNamesAndLimits() {
+        assertEquals("deck.pdf", safeFileName("deck", "application/pdf"))
+        assertEquals("board.png", safeFileName("board", "image/png"))
+        assertEquals("Q4-Q1 report.pdf", exportFileName("Q4/Q1 report", "pdf"))
+        assertEquals("Báo cáo.pdf", dispositionFileName("attachment; filename=\"Bao cao.pdf\"; filename*=UTF-8''B%C3%A1o%20c%C3%A1o.pdf"))
+        assertEquals("a.png", dispositionFileName("attachment; filename=\"a.png\""))
+        assertEquals(null, dispositionFileName(null))
+        assertEquals(50 * 1024 * 1024, MAX_EXPORT_BYTES)
+    }
+
+    @Test fun exportGateRefusesASecondExportWhileOneRuns() {
+        val gate = DownloadGate(cooldownMs = 0)
+        assertTrue(gate.tryStart())
+        assertFalse(gate.tryStart())
+        gate.finish()
+        assertTrue(gate.tryStart())
+    }
+
     @Test
     fun livePagesKeepTheirFrameOnResume() {
         assertTrue(needsFreshFrame(kind = null, elapsedMs = 601_000, refreshAfterMs = 600_000))

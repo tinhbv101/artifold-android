@@ -60,6 +60,8 @@ data class Page(
     val kind: String? = null,
     /** Unix seconds of the thumbnail file; changes on every re-render, 0 from older servers. */
     @SerialName("thumb_rev") val thumbRev: Long = 0,
+    /** Export formats the server offers for this page ("pdf", "png"); empty from older servers. */
+    val exports: List<String> = emptyList(),
 ) {
     val thumbKey get() = "$id@$version@$thumbRev"
     val canEdit get() = role != Role.Viewer && deletedAt == null
@@ -134,3 +136,5 @@ data class Members(val allowed: List<Member> = emptyList(), @SerialName("admin_e
 data class TokenResponse(val token: String, val user: User)
 
 class UploadFile(val path: String, val bytes: ByteArray)
+
+class ExportFile(val name: String?, val mime: String, val bytes: ByteArray)

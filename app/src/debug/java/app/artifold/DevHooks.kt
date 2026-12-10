@@ -31,6 +31,7 @@ object DevHooks {
         "deleted_at":${if (p.trashed) "\"2026-12-06T09:00:00Z\"" else "null"},"updated_at":"2026-12-07T08:30:00Z",
         "thumb_url":null,
         "export_url":${if (p.kind == "sheet") "\"$API/api/v1/pages/${p.id}/export.xlsx\"" else "null"},
+        "exports":${when { p.trashed -> "[]"; p.kind == null -> "[\"pdf\",\"png\"]"; p.kind == "design" -> "[\"pdf\"]"; else -> "[\"png\"]" }},
         "kind":${if (p.kind == null) "null" else "\"${p.kind}\""}}"""
 
     private fun respond(method: String, path: List<String>, query: String?): Pair<Int, String> {
@@ -57,6 +58,8 @@ object DevHooks {
                 200 to pageJson(p).dropLast(1) + ""","frame_url":"$CONTENT/${p.id}/index.html","refresh_after_ms":600000}"""
             }
             tail.lastOrNull() == "export.xlsx" -> 200 to "mock workbook"
+            tail.lastOrNull() == "export.pdf" -> 200 to "%PDF-1.7 mock"
+            tail.lastOrNull() == "export.png" -> 200 to "mock image"
             tail.lastOrNull() == "frame-url" -> 200 to """{"url":"$CONTENT/${tail[1]}/index.html","refresh_after_ms":600000}"""
             tail.lastOrNull() == "versions" -> 200 to """{"versions":[
                 {"version":2,"created_at":"2026-12-07T08:30:00Z","created_by":"ann@example.com","frame_url":"$CONTENT/${tail[1]}/index.html"},

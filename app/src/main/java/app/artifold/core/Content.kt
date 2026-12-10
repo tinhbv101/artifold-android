@@ -2,6 +2,7 @@ package app.artifold.core
 
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.net.URLDecoder
 import java.util.Base64
 import java.util.UUID
 
@@ -9,6 +10,11 @@ import java.util.UUID
 const val MAX_DOWNLOAD_BYTES = 20 * 1024 * 1024
 const val MAX_BASE64_CHARS = (MAX_DOWNLOAD_BYTES + 2) / 3 * 4
 const val TOO_LARGE = "This file is larger than ${MAX_DOWNLOAD_BYTES / 1024 / 1024} MB."
+
+fun tooLarge(maxBytes: Int) = if (maxBytes == MAX_DOWNLOAD_BYTES) TOO_LARGE else "This file is larger than ${maxBytes / 1024 / 1024} MB."
+
+/** Largest file the app saves from a page-menu export (.xlsx, PDF, PNG). */
+const val MAX_EXPORT_BYTES = 50 * 1024 * 1024
 
 /** Base64 characters per chunk read from a page; a multiple of 4 so each chunk decodes on its own. */
 const val DOWNLOAD_CHUNK = 1 shl 20
@@ -21,14 +27,26 @@ fun safeFileName(name: String?, mime: String?): String {
     val ext = when (mime?.substringBefore(';')?.trim()?.lowercase()) {
         "text/html" -> "html"
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" -> "xlsx"
+        "application/pdf" -> "pdf"
+        "image/png" -> "png"
         else -> null
     }
     val stem = base.takeUnless { it.isEmpty() || it.all { c -> c == '.' } } ?: "download"
     return fitUtf8(if (ext != null && '.' !in stem) "$stem.$ext" else stem)
 }
 
-/** A page title as an .xlsx name; '/' in a title is text, not a folder. */
-fun exportFileName(title: String) = safeFileName(title.replace('/', '-').ifBlank { "download" } + ".xlsx", null)
+/** A page title as an export file name; '/' in a title is text, not a folder. */
+fun exportFileName(title: String, ext: String = "xlsx") = safeFileName(title.replace('/', '-').ifBlank { "download" } + ".$ext", null)
+
+/** The name in a Content-Disposition header: RFC 5987 `filename*` first, then the ASCII `filename`; unsanitized. */
+fun dispositionFileName(header: String?): String? {
+    if (header == null) return null
+    Regex("""filename\*\s*=\s*UTF-8'[^']*'([^;\s]+)""", RegexOption.IGNORE_CASE).find(header)?.let { m ->
+        // RFC 5987 has no '+' for space, so keep a literal '+' through URLDecoder.
+        runCatching { URLDecoder.decode(m.groupValues[1].replace("+", "%2B"), "UTF-8") }.getOrNull()?.let { return it }
+    }
+    return Regex("""filename\s*=\s*"([^"]*)"""", RegexOption.IGNORE_CASE).find(header)?.groupValues?.get(1)
+}
 
 /** Cuts the name to [MAX_NAME_BYTES] UTF-8 bytes on a code point boundary, keeping a short extension. */
 private fun fitUtf8(name: String): String {

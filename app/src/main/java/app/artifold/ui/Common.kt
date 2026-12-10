@@ -20,8 +20,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.core.content.FileProvider
 import app.artifold.core.MAX_DOWNLOAD_BYTES
-import app.artifold.core.TOO_LARGE
 import app.artifold.core.freshDir
+import app.artifold.core.tooLarge
 import app.artifold.core.UnauthorizedException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -84,8 +84,8 @@ fun copy(ctx: Context, label: String, text: String) {
 }
 
 /** Saves [bytes] in a fresh folder under cacheDir/exports and opens the share sheet for the file. */
-suspend fun shareFile(ctx: Context, name: String, mime: String?, bytes: ByteArray) {
-    require(bytes.size <= MAX_DOWNLOAD_BYTES) { TOO_LARGE }
+suspend fun shareFile(ctx: Context, name: String, mime: String?, bytes: ByteArray, max: Int = MAX_DOWNLOAD_BYTES) {
+    require(bytes.size <= max) { tooLarge(max) }
     val file = withContext(Dispatchers.IO) {
         File(freshDir(File(ctx.cacheDir, "exports")), name).apply { writeBytes(bytes) }
     }

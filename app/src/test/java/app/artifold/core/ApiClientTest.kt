@@ -211,6 +211,57 @@ class ApiClientTest {
         try { api.download(url); fail() } catch (e: ApiException) { assertEquals("sheet too heavy to export", e.message) }
     }
 
+    @Test fun decodesExportsOrEmpty() {
+        val page = ApiClient.json.decodeFromString<Page>(pageJson.dropLast(1) + ""","exports":["pdf","png"]}""")
+        assertEquals(listOf("pdf", "png"), page.exports)
+        assertEquals(emptyList<String>(), ApiClient.json.decodeFromString<Page>(pageJson).exports)
+    }
+
+    @Test fun exportPdfUsesRouteBearerAndServerName() = runTest {
+        server.enqueue(MockResponse().setBody("%PDF-1.7").setHeader("Content-Type", "application/pdf")
+            .setHeader("Content-Disposition", "attachment; filename=\"Bao cao.pdf\"; filename*=UTF-8''B%C3%A1o%20c%C3%A1o.pdf"))
+        val f = api.export("p1", "pdf")
+        val req = server.takeRequest()
+        assertEquals("/api/v1/pages/p1/export.pdf", req.path)
+        assertEquals("Bearer t1", req.getHeader("Authorization"))
+        assertEquals("Báo cáo.pdf", f.name)
+        assertEquals("application/pdf", f.mime)
+        assertEquals("%PDF-1.7", f.bytes.decodeToString())
+    }
+
+    @Test fun exportPngFallsBackToAsciiName() = runTest {
+        server.enqueue(MockResponse().setBody("png").setHeader("Content-Disposition", "attachment; filename=\"board.png\""))
+        val f = api.export("b1", "png")
+        assertEquals("/api/v1/pages/b1/export.png", server.takeRequest().path)
+        assertEquals("board.png", f.name)
+        assertEquals("image/png", f.mime)
+    }
+
+    @Test fun exportShowsServerMessageAndRefusesUnknownFormat() = runTest {
+        enqueue("""{"error":"Không có slide nào"}""", 409)
+        try { api.export("d1", "pdf"); fail() } catch (e: ApiException) { assertEquals("Không có slide nào", e.message) }
+        try { api.export("d1", "../x"); fail() } catch (_: IllegalArgumentException) {}
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test fun exportStopsReadingPastTheCap() = runTest {
+        server.enqueue(MockResponse().setBody("x".repeat(11)))
+        try { api.export("p1", "png", max = 10); fail() } catch (e: IllegalArgumentException) { assertEquals(tooLarge(10), e.message) }
+        server.enqueue(MockResponse().setBody("x".repeat(10)))
+        assertEquals(10, api.export("p1", "png", max = 10).bytes.size)
+        assertEquals("This file is larger than 50 MB.", tooLarge(MAX_EXPORT_BYTES))
+    }
+
+    @Test fun exportWaitsLongerThanOtherCalls() = runTest {
+        val quick = okhttp3.OkHttpClient.Builder().readTimeout(200, java.util.concurrent.TimeUnit.MILLISECONDS).build()
+        val slow = ApiClient(server.url("/"), tokens, quick)
+        server.enqueue(MockResponse().setBody("{}").setHeadersDelay(600, java.util.concurrent.TimeUnit.MILLISECONDS))
+        try { slow.me(); fail() } catch (_: java.io.IOException) {}
+        server.enqueue(MockResponse().setBody("png").setHeadersDelay(600, java.util.concurrent.TimeUnit.MILLISECONDS))
+        assertEquals("png", slow.export("b1", "png").bytes.decodeToString())
+        assertTrue(ApiClient.EXPORT_READ_TIMEOUT_MS >= 45_000)
+    }
+
     @Test fun downloadRefusesOtherOrigins() = runTest {
         try { api.download("https://evil.example.com/api/v1/pages/s1/export.xlsx"); fail() } catch (_: IllegalArgumentException) {}
         val sameHostOtherPort = server.url("/").newBuilder().port(server.port + 1).build().toString()
