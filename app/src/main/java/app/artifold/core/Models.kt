@@ -55,9 +55,18 @@ data class Page(
     @SerialName("deleted_at") val deletedAt: Time? = null,
     @SerialName("updated_at") val updatedAt: Time,
     @SerialName("thumb_url") val thumbUrl: String? = null,
+    @SerialName("export_url") val exportUrl: String? = null,
+    /** Live kind: "board", "sheet" or "design"; absent for a plain page. */
+    val kind: String? = null,
 ) {
     val canEdit get() = role != Role.Viewer && deletedAt == null
     val isOwner get() = role == Role.Owner
+    val kindLabel get() = when (kind) {
+        "board" -> "Whiteboard"
+        "sheet" -> "Sheet"
+        "design" -> "Design"
+        else -> null
+    }
 }
 
 @Serializable

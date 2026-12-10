@@ -18,8 +18,15 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.core.content.FileProvider
+import app.artifold.core.MAX_DOWNLOAD_BYTES
+import app.artifold.core.TOO_LARGE
+import app.artifold.core.freshDir
 import app.artifold.core.UnauthorizedException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -74,6 +81,21 @@ fun copy(ctx: Context, label: String, text: String) {
         description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
     }
     ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+}
+
+/** Saves [bytes] in a fresh folder under cacheDir/exports and opens the share sheet for the file. */
+suspend fun shareFile(ctx: Context, name: String, mime: String?, bytes: ByteArray) {
+    require(bytes.size <= MAX_DOWNLOAD_BYTES) { TOO_LARGE }
+    val file = withContext(Dispatchers.IO) {
+        File(freshDir(File(ctx.cacheDir, "exports")), name).apply { writeBytes(bytes) }
+    }
+    val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", file)
+    val send = Intent(Intent.ACTION_SEND)
+        .setType(mime?.substringBefore(';')?.trim()?.ifEmpty { null } ?: "application/octet-stream")
+        .putExtra(Intent.EXTRA_STREAM, uri)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        .apply { clipData = ClipData.newRawUri(name, uri) }
+    ctx.startActivity(Intent.createChooser(send, name))
 }
 
 fun shareText(ctx: Context, subject: String, text: String) = ctx.startActivity(

@@ -33,6 +33,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -40,9 +41,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import app.artifold.AppModel
 import app.artifold.core.Page
+import app.artifold.core.isCompactHeight
+import app.artifold.core.exportFileName
 import kotlinx.coroutines.launch
 
 private enum class Sheet { Share, Comments, Versions }
+
+private const val XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 @Composable
 fun PageScreen(model: AppModel, nav: Nav, id: String) {
@@ -86,12 +91,20 @@ fun PageScreen(model: AppModel, nav: Nav, id: String) {
     }
 
     val p = page
+    // Only the bar slots are conditional, so rotating keeps the same web view.
+    val bars = !isCompactHeight(LocalConfiguration.current.screenHeightDp)
     Scaffold(
         topBar = {
-            PaperTopBar(p?.title.orEmpty(), onBack = nav::pop, actions = {
-                if (p != null && (p.canEdit || p.isOwner)) {
+            if (bars) PaperTopBar(p?.title.orEmpty(), onBack = nav::pop, actions = {
+                if (p != null && (p.canEdit || p.isOwner || p.exportUrl != null)) {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
                     DropdownMenu(menu, { menu = false }) {
+                        p.exportUrl?.let { url ->
+                            DropdownMenuItem({ Text("Export .xlsx") }, {
+                                menu = false
+                                act { shareFile(ctx, exportFileName(p.title), XLSX, model.api.download(url)) }
+                            })
+                        }
                         if (p.canEdit) {
                             DropdownMenuItem({ Text("Rename") }, { menu = false; renaming = p.title })
                             DropdownMenuItem({ Text("New version") }, { menu = false; nav.push(Screen.Upload(p)) })
@@ -109,13 +122,16 @@ fun PageScreen(model: AppModel, nav: Nav, id: String) {
             })
         },
         bottomBar = {
-            if (p != null) BottomAppBar(containerColor = cardColor) {
+            if (p != null && bars) BottomAppBar(containerColor = cardColor) {
                 if (p.deletedAt == null) {
                     IconButton({ act { model.api.setPinned(id, !p.pinned); load() } }, Modifier.weight(1f)) {
                         Icon(if (p.pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin, if (p.pinned) "Unpin" else "Pin")
                     }
                     IconButton({ sheet = Sheet.Share }, Modifier.weight(1f)) { Icon(Icons.Outlined.PersonAdd, "Share") }
-                    IconButton({ sheet = Sheet.Comments }, Modifier.weight(1f)) { Icon(Icons.AutoMirrored.Outlined.Comment, "Comments") }
+                    // Design pages carry their own pinned comments.
+                    if (p.kind != "design") {
+                        IconButton({ sheet = Sheet.Comments }, Modifier.weight(1f)) { Icon(Icons.AutoMirrored.Outlined.Comment, "Comments") }
+                    }
                 }
                 IconButton({ sheet = Sheet.Versions }, Modifier.weight(1f)) { Icon(Icons.Outlined.History, "Versions") }
                 IconButton({ act { ContentPolicy.openExternally(ctx, model.api.frameUrl(id).url.toUri()) } }, Modifier.weight(1f)) {

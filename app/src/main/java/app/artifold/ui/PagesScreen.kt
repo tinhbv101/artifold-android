@@ -183,6 +183,11 @@ private fun PageCard(page: Page, onOpen: () -> Unit, onAction: (CardAction) -> U
         ) {
             Box {
                 Thumbnail(page)
+                page.kindLabel?.let {
+                    Surface(Modifier.align(Alignment.TopStart).padding(6.dp), shape = RoundedCornerShape(6.dp), color = cardColor) {
+                        Text(it, Modifier.padding(horizontal = 6.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = muted)
+                    }
+                }
                 if (page.pinned) {
                     Surface(Modifier.align(Alignment.TopEnd).padding(6.dp), shape = CircleShape, color = cardColor) {
                         Icon(Icons.Filled.PushPin, "Pinned", Modifier.padding(5.dp).size(14.dp), tint = MaterialTheme.colorScheme.primary)

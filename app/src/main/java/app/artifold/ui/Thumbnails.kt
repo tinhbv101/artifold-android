@@ -19,6 +19,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.DesignServices
+import androidx.compose.material.icons.outlined.Draw
+import androidx.compose.material.icons.outlined.TableChart
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -170,8 +173,15 @@ fun Thumbnail(page: Page, modifier: Modifier = Modifier) {
         if (b != null) {
             Image(b.asImageBitmap(), null, Modifier.fillMaxWidth().aspectRatio(4f / 3f), contentScale = ContentScale.Crop)
         } else if (page.thumbUrl == null) {
+            val icon = when {
+                page.deletedAt != null -> Icons.Outlined.Delete
+                page.kind == "board" -> Icons.Outlined.Draw
+                page.kind == "sheet" -> Icons.Outlined.TableChart
+                page.kind == "design" -> Icons.Outlined.DesignServices
+                else -> Icons.AutoMirrored.Outlined.Article
+            }
             Icon(
-                if (page.deletedAt == null) Icons.AutoMirrored.Outlined.Article else Icons.Outlined.Delete, null,
+                icon, null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

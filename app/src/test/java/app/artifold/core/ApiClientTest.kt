@@ -160,4 +160,52 @@ class ApiClientTest {
         enqueue("""{"comments":[{"id":5,"body":"Hi","created_at":"2026-12-07T10:00:00Z","author":{"email":"b@x.com","name":"Bo"},"can_delete":true}]}""")
         assertTrue(api.comments("p1")[0].canDelete)
     }
+
+    @Test fun decodesKindAndExportUrl() = runTest {
+        enqueue("""{"pages":[$pageJson,""" + pageJson.dropLast(1) +
+            ""","id":"s1","kind":"sheet","export_url":"${server.url("/api/v1/pages/s1/export.xlsx")}"}]}""")
+        val pages = api.pages(PageTab.Mine)
+        assertNull(pages[0].kind)
+        assertNull(pages[0].exportUrl)
+        assertNull(pages[0].kindLabel)
+        assertEquals("sheet", pages[1].kind)
+        assertEquals("Sheet", pages[1].kindLabel)
+        assertEquals(server.url("/api/v1/pages/s1/export.xlsx").toString(), pages[1].exportUrl)
+    }
+
+    @Test fun kindLabels() {
+        fun label(kind: String?) = ApiClient.json.decodeFromString<Page>(
+            pageJson.dropLast(1) + (if (kind == null) "}" else ""","kind":"$kind"}"""),
+        ).kindLabel
+        assertEquals("Whiteboard", label("board"))
+        assertEquals("Sheet", label("sheet"))
+        assertEquals("Design", label("design"))
+        assertNull(label("other"))
+        assertNull(label(null))
+    }
+
+    @Test fun exportReturnsBytesWithBearer() = runTest {
+        val bytes = byteArrayOf(0x50, 0x4b, 0x03, 0x04, 0xff.toByte(), 0x00, 0x80.toByte())
+        server.enqueue(MockResponse().setBody(okio.Buffer().write(bytes)))
+        val out = api.download(server.url("/api/v1/pages/s1/export.xlsx").toString())
+        val req = server.takeRequest()
+        assertEquals("/api/v1/pages/s1/export.xlsx", req.path)
+        assertEquals("Bearer t1", req.getHeader("Authorization"))
+        assertTrue(bytes.contentEquals(out))
+    }
+
+    @Test fun exportShowsBusyAndHeavyMessages() = runTest {
+        val url = server.url("/api/v1/pages/s1/export.xlsx").toString()
+        enqueue("""{"error":"export busy, try again"}""", 503)
+        try { api.download(url); fail() } catch (e: ApiException) { assertEquals("export busy, try again", e.message) }
+        enqueue("""{"error":"sheet too heavy to export"}""", 422)
+        try { api.download(url); fail() } catch (e: ApiException) { assertEquals("sheet too heavy to export", e.message) }
+    }
+
+    @Test fun downloadRefusesOtherOrigins() = runTest {
+        try { api.download("https://evil.example.com/api/v1/pages/s1/export.xlsx"); fail() } catch (_: IllegalArgumentException) {}
+        val sameHostOtherPort = server.url("/").newBuilder().port(server.port + 1).build().toString()
+        try { api.download(sameHostOtherPort); fail() } catch (_: IllegalArgumentException) {}
+        assertEquals(0, server.requestCount)
+    }
 }

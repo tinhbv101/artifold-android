@@ -13,14 +13,15 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 /** Debug-only in-app mock of /api/v1 and of the content origin, for screenshots without a server. */
 object DevHooks {
     private const val CONTENT = "https://content.artifold.test"
+    private const val API = "https://mock.artifold.test"
 
-    private data class P(val id: String, val title: String, val owner: String, val vis: String, val pinned: Boolean, val hue: Int, val trashed: Boolean = false)
+    private data class P(val id: String, val title: String, val owner: String, val vis: String, val pinned: Boolean, val hue: Int, val trashed: Boolean = false, val kind: String? = null)
 
     private val pages = listOf(
         P("p1", "Q4 roadmap", "Ann Lee", "team", true, 18),
-        P("p2", "Design review: onboarding", "Ann Lee", "shared", false, 200),
-        P("p3", "Latency report, December", "Bo Tran", "private", false, 140),
-        P("p4", "Release checklist", "Ann Lee", "team", false, 40),
+        P("p2", "Design review: onboarding", "Ann Lee", "shared", false, 200, kind = "design"),
+        P("p3", "Latency report, December", "Bo Tran", "private", false, 140, kind = "sheet"),
+        P("p4", "Release planning board", "Ann Lee", "team", false, 40, kind = "board"),
         P("p5", "Old draft", "Ann Lee", "private", false, 0, trashed = true),
     )
 
@@ -28,7 +29,9 @@ object DevHooks {
         "owner":{"email":"${p.owner.substringBefore(' ').lowercase()}@example.com","name":"${p.owner}"},
         "role":"owner","visibility":"${p.vis}","pinned":${p.pinned},
         "deleted_at":${if (p.trashed) "\"2026-12-06T09:00:00Z\"" else "null"},"updated_at":"2026-12-07T08:30:00Z",
-        "thumb_url":${if (p.trashed) "null" else "\"$CONTENT/${p.id}/index.html\""}}"""
+        "thumb_url":${if (p.trashed || p.kind != null) "null" else "\"$CONTENT/${p.id}/index.html\""},
+        "export_url":${if (p.kind == "sheet") "\"$API/api/v1/pages/${p.id}/export.xlsx\"" else "null"},
+        "kind":${if (p.kind == null) "null" else "\"${p.kind}\""}}"""
 
     private fun respond(method: String, path: List<String>, query: String?): Pair<Int, String> {
         val tail = path.drop(2) // after api/v1
@@ -53,6 +56,7 @@ object DevHooks {
                 val p = pages.first { it.id == tail[1] }
                 200 to pageJson(p).dropLast(1) + ""","frame_url":"$CONTENT/${p.id}/index.html","refresh_after_ms":600000}"""
             }
+            tail.lastOrNull() == "export.xlsx" -> 200 to "mock workbook"
             tail.lastOrNull() == "frame-url" -> 200 to """{"url":"$CONTENT/${tail[1]}/index.html","refresh_after_ms":600000}"""
             tail.lastOrNull() == "versions" -> 200 to """{"versions":[
                 {"version":2,"created_at":"2026-12-07T08:30:00Z","created_by":"ann@example.com","frame_url":"$CONTENT/${tail[1]}/index.html"},
@@ -74,7 +78,7 @@ object DevHooks {
             Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(code).message("mock")
                 .body(body.toResponseBody()).build()
         }).build()
-        return ApiClient("https://mock.artifold.test/".toHttpUrl(), tokens, client)
+        return ApiClient("$API/".toHttpUrl(), tokens, client)
     }
 
     fun intercept(url: String): WebResourceResponse? {

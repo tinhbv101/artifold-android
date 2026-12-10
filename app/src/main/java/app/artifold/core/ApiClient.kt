@@ -11,6 +11,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
@@ -45,6 +46,17 @@ class ApiClient(
             path.forEach { addPathSegment(it) }
             query.forEach { (k, v) -> addQueryParameter(k, v) }
         }.build()
+        return request(method, url, body).decodeToString()
+    }
+
+    /** GETs an absolute URL the server handed out (e.g. `export_url`); the token never leaves the API origin. */
+    suspend fun download(url: String): ByteArray {
+        val u = url.toHttpUrlOrNull()
+        require(u != null && u.scheme == baseUrl.scheme && u.host == baseUrl.host && u.port == baseUrl.port) { "Unexpected download address." }
+        return request("GET", u, null)
+    }
+
+    private suspend fun request(method: String, url: HttpUrl, body: RequestBody?): ByteArray {
         val used = tokens.token
         val req = Request.Builder().url(url)
             .header("Accept", "application/json")
@@ -52,7 +64,7 @@ class ApiClient(
             .method(method, body ?: if (method in setOf("POST", "PUT", "PATCH")) ByteArray(0).toRequestBody() else null)
             .build()
         http.newCall(req).await().use { resp ->
-            val text = withContext(Dispatchers.IO) { resp.body.string() }
+            val bytes = withContext(Dispatchers.IO) { resp.body.bytes() }
             if (resp.code == 401) {
                 // A late 401 for an old token must not end a session started since.
                 if (tokens.token == used) {
@@ -62,10 +74,10 @@ class ApiClient(
                 throw UnauthorizedException()
             }
             if (!resp.isSuccessful) {
-                val msg = runCatching { json.decodeFromString<JsonObject>(text)["error"]?.jsonPrimitive?.content }.getOrNull()
+                val msg = runCatching { json.decodeFromString<JsonObject>(bytes.decodeToString())["error"]?.jsonPrimitive?.content }.getOrNull()
                 throw ApiException(resp.code, msg ?: "Request failed (${resp.code})")
             }
-            return text
+            return bytes
         }
     }
 
