@@ -23,6 +23,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import app.artifold.core.ApiClient
@@ -33,7 +34,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** Page snapshots keyed by `id@version`, in memory and in the cache dir. */
+/** Page snapshots keyed by `id@version@rev`, in memory and in the cache dir. */
 object ThumbnailCache {
     private val memory = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
@@ -60,9 +61,9 @@ object ThumbnailCache {
 
 private val downloads = Semaphore(4)
 
-/** Cached thumbnail for the page's version, else the server-rendered image; null (and not cached) on any failure. */
+/** Cached thumbnail for the page's version and rev, else the server-rendered image; null (and not cached) on any failure. */
 suspend fun loadThumbnail(ctx: Context, api: ApiClient, page: Page): Bitmap? {
-    val key = "${page.id}@${page.version}"
+    val key = page.thumbKey
     withContext(Dispatchers.IO) { ThumbnailCache.get(ctx, key) }?.let { return it }
     val url = page.thumbUrl ?: return null
     val bytes = downloads.withPermit { api.thumbnail(url) } ?: return null
@@ -82,7 +83,7 @@ private fun decode(bytes: ByteArray): Bitmap? {
 @Composable
 fun Thumbnail(page: Page, api: ApiClient, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
-    val bmp by produceState<Bitmap?>(null, page.id, page.version, page.thumbUrl) { value = loadThumbnail(ctx, api, page) }
+    val bmp by produceState<Bitmap?>(null, page.thumbKey, page.thumbUrl) { value = loadThumbnail(ctx, api, page) }
     Box(
         modifier.fillMaxWidth().aspectRatio(4f / 3f).background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center,
@@ -90,18 +91,17 @@ fun Thumbnail(page: Page, api: ApiClient, modifier: Modifier = Modifier) {
         val b = bmp
         if (b != null) {
             Image(b.asImageBitmap(), null, Modifier.fillMaxWidth().aspectRatio(4f / 3f), contentScale = ContentScale.Crop)
-        } else if (page.thumbUrl == null) {
-            val icon = when {
-                page.deletedAt != null -> Icons.Outlined.Delete
-                page.kind == "board" -> Icons.Outlined.Draw
-                page.kind == "sheet" -> Icons.Outlined.TableChart
-                page.kind == "design" -> Icons.Outlined.DesignServices
-                else -> Icons.AutoMirrored.Outlined.Article
-            }
-            Icon(
-                icon, null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        } else {
+            thumbIcon(page)?.let { Icon(it, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
+}
+
+/** Placeholder icon when the page has no thumbnail URL; null while an image is expected. */
+internal fun thumbIcon(page: Page): ImageVector? = if (page.thumbUrl != null) null else when {
+    page.deletedAt != null -> Icons.Outlined.Delete
+    page.kind == "board" -> Icons.Outlined.Draw
+    page.kind == "sheet" -> Icons.Outlined.TableChart
+    page.kind == "design" -> Icons.Outlined.DesignServices
+    else -> Icons.AutoMirrored.Outlined.Article
 }

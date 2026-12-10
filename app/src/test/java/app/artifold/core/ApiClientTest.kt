@@ -56,6 +56,15 @@ class ApiClientTest {
         assertTrue(pages[0].canEdit)
     }
 
+    @Test fun decodesThumbRevAndKeysCacheByIt() = runTest {
+        enqueue("""{"pages":[${pageJson.dropLast(1)},"kind":"board","thumb_rev":1765360000},$pageJson]}""")
+        val pages = api.pages(PageTab.Mine, "")
+        assertEquals(1765360000L, pages[0].thumbRev)
+        assertEquals("p1@3@1765360000", pages[0].thumbKey)
+        assertEquals(0L, pages[1].thumbRev)
+        assertEquals("p1@3@0", pages[1].thumbKey)
+    }
+
     @Test fun decodesFlatPageDetail() = runTest {
         enqueue(pageJson.dropLast(1) + ""","frame_url":"https://c.example.com/t/abc/index.html","refresh_after_ms":600000}""")
         val d = api.page("p1")

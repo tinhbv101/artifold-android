@@ -58,7 +58,10 @@ data class Page(
     @SerialName("export_url") val exportUrl: String? = null,
     /** Live kind: "board", "sheet" or "design"; absent for a plain page. */
     val kind: String? = null,
+    /** Unix seconds of the thumbnail file; changes on every re-render, 0 from older servers. */
+    @SerialName("thumb_rev") val thumbRev: Long = 0,
 ) {
+    val thumbKey get() = "$id@$version@$thumbRev"
     val canEdit get() = role != Role.Viewer && deletedAt == null
     val isOwner get() = role == Role.Owner
     val kindLabel get() = when (kind) {

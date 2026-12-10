@@ -1,0 +1,29 @@
+package app.artifold.ui
+
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Article
+import androidx.compose.material.icons.outlined.Draw
+import app.artifold.core.Page
+import app.artifold.core.Person
+import app.artifold.core.Role
+import app.artifold.core.Visibility
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import java.time.Instant
+
+class ThumbnailsTest {
+    private fun page(kind: String?, thumbUrl: String?) = Page(
+        id = "p1", title = "T", version = 2, owner = Person("a@x.com", "Ann"), role = Role.Owner,
+        visibility = Visibility.Private, updatedAt = Instant.EPOCH, thumbUrl = thumbUrl, kind = kind, thumbRev = 7,
+    )
+
+    @Test fun livePageWithThumbShowsImageNotIcon() =
+        assertNull(thumbIcon(page("board", "https://c.example.com/t/p1/_thumb.jpg")))
+
+    @Test fun livePageWithoutThumbShowsKindIcon() =
+        assertEquals(Icons.Outlined.Draw, thumbIcon(page("board", null)))
+
+    @Test fun plainPageWithoutThumbShowsArticleIcon() =
+        assertEquals(Icons.AutoMirrored.Outlined.Article, thumbIcon(page(null, null)))
+}
