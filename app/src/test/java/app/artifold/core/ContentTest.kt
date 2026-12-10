@@ -93,4 +93,14 @@ class ContentTest {
         now += 1
         assertTrue(gate.tryStart())
     }
+
+    @Test
+    fun livePagesKeepTheirFrameOnResume() {
+        assertTrue(needsFreshFrame(kind = null, elapsedMs = 601_000, refreshAfterMs = 600_000))
+        assertFalse(needsFreshFrame(kind = null, elapsedMs = 599_000, refreshAfterMs = 600_000))
+        // A live page keeps its stream on a live token; reloading would drop unsaved input.
+        for (k in listOf("board", "sheet", "design")) {
+            assertFalse(needsFreshFrame(kind = k, elapsedMs = 3_600_000, refreshAfterMs = 600_000))
+        }
+    }
 }

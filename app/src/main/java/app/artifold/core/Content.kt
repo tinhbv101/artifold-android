@@ -98,3 +98,6 @@ class DownloadGate(private val cooldownMs: Long = 3_000, private val now: () -> 
 
 /** Phone in landscape: too short for the app's bars around page content. */
 fun isCompactHeight(screenHeightDp: Int) = screenHeightDp < 480
+
+/** Like the web: only plain pages swap in a fresh signed URL; live pages keep their stream on a live token. */
+fun needsFreshFrame(kind: String?, elapsedMs: Long, refreshAfterMs: Long) = kind == null && elapsedMs > refreshAfterMs

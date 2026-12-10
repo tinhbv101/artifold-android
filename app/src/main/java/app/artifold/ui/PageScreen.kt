@@ -43,6 +43,7 @@ import app.artifold.AppModel
 import app.artifold.core.Page
 import app.artifold.core.isCompactHeight
 import app.artifold.core.exportFileName
+import app.artifold.core.needsFreshFrame
 import kotlinx.coroutines.launch
 
 private enum class Sheet { Share, Comments, Versions }
@@ -78,9 +79,8 @@ fun PageScreen(model: AppModel, nav: Nav, id: String) {
     fun act(block: suspend () -> Unit) = scope.launch { error = attempt(block) }
 
     LaunchedEffect(id) { load() }
-    // Like the web: swap in a fresh signed URL when coming back after it may have expired.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        if (frameUrl != null && System.currentTimeMillis() - loadedAt > refreshAfterMs) {
+        if (frameUrl != null && needsFreshFrame(page?.kind, System.currentTimeMillis() - loadedAt, refreshAfterMs)) {
             act {
                 val f = model.api.frameUrl(id)
                 frameUrl = f.url
