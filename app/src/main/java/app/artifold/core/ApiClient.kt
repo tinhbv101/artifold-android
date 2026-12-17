@@ -194,6 +194,7 @@ class ApiClient(
     suspend fun markRead(ids: List<Long>): Int =
         readNotes(JsonObject(mapOf("ids" to JsonArray(ids.map(::JsonPrimitive)))))
     suspend fun markAllRead(): Int = readNotes(JsonObject(mapOf("all" to JsonPrimitive(true))))
+    suspend fun markPageRead(pageId: String): Int = readNotes(JsonObject(mapOf("page_id" to JsonPrimitive(pageId))))
     private suspend fun readNotes(body: JsonObject): Int =
         call<UnreadR>("POST", "notifications", "read", body = body.toString().toRequestBody(jsonType)).unread
 

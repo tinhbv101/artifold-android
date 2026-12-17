@@ -75,6 +75,7 @@ fun PageScreen(model: AppModel, nav: Nav, id: String, fragment: String? = null) 
     suspend fun load() {
         error = attempt {
             val d = model.api.page(id)
+            if (page == null) model.markPageRead(id)
             // Each fetch signs a new URL; reload only for a new version so pin and rename keep the reader's place.
             if (frameUrl == null || d.page.version != page?.version) {
                 frameUrl = d.frameUrl

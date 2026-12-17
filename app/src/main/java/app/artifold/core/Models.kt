@@ -170,6 +170,22 @@ data class Notification(
 @Serializable
 data class Notifications(val items: List<Notification> = emptyList(), val unread: Int = 0)
 
+data class ActivityPage(val items: List<Notification> = emptyList(), val hasMore: Boolean = true) {
+    val before: Long? get() = items.lastOrNull()?.id
+    fun plus(page: List<Notification>, limit: Int) = ActivityPage((items + page).distinctBy { it.id }, page.size >= limit)
+}
+
+suspend fun reloadFeed(want: Int, limit: Int, fetch: suspend (before: Long?) -> Notifications): Pair<ActivityPage, Int> {
+    var feed = ActivityPage()
+    var unread: Int
+    do {
+        val next = fetch(feed.before)
+        feed = feed.plus(next.items, limit)
+        unread = next.unread
+    } while (feed.hasMore && feed.items.size < want)
+    return feed to unread
+}
+
 // Same id rule as the design runtime, so nothing else can ride into the fragment.
 private val THREAD_ID = Regex("^[A-Za-z0-9_.~:@+-]{1,40}$")
 

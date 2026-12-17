@@ -66,6 +66,47 @@ class NotificationsTest {
         assertEquals("""{"all":true}""", server.takeRequest().body.readUtf8())
     }
 
+    @Test fun marksOnePageRead() = runTest {
+        enqueue("""{"unread":1}""")
+        assertEquals(1, api.markPageRead("p 1"))
+        val req = server.takeRequest()
+        assertEquals("POST", req.method)
+        assertEquals("/api/v1/notifications/read", req.path)
+        assertEquals("""{"page_id":"p 1"}""", req.body.readUtf8())
+    }
+
+    private fun noteId(id: Long) = Notification(id, "comment", "p1", "Plan", "Ann", "", Instant.EPOCH, false)
+
+    @Test fun feedPagesUntilShortPage() {
+        val first = ActivityPage().plus((50L downTo 1L).map(::noteId), limit = 50)
+        assertTrue(first.hasMore)
+        assertEquals(1L, first.before)
+        val second = first.plus(listOf(noteId(1), noteId(0)), limit = 50)
+        assertEquals(51, second.items.size)
+        assertFalse(second.hasMore)
+        assertNull(ActivityPage().before)
+        assertFalse(ActivityPage().plus(emptyList(), limit = 50).hasMore)
+    }
+
+    @Test fun reloadFetchesAsManyPagesAsWereShown() = runTest {
+        val all = (120L downTo 1L).map(::noteId)
+        val asked = mutableListOf<Long?>()
+        val fetch: suspend (Long?) -> Notifications = { before ->
+            asked += before
+            Notifications(all.filter { before == null || it.id < before }.take(50), unread = 7)
+        }
+        val (two, unread) = reloadFeed(want = 100, limit = 50, fetch = fetch)
+        assertEquals(100, two.items.size)
+        assertEquals(7, unread)
+        assertEquals(listOf(null, 71L), asked)
+        asked.clear()
+        assertEquals(50, reloadFeed(want = 10, limit = 50, fetch = fetch).first.items.size)
+        assertEquals(listOf<Long?>(null), asked)
+        val (every, _) = reloadFeed(want = 500, limit = 50, fetch = fetch)
+        assertEquals(120, every.items.size)
+        assertFalse(every.hasMore)
+    }
+
     @Test fun pageListAndMeCarryUnreadAndPush() = runTest {
         enqueue("""{"pages":[],"unread":4}""")
         assertEquals(4, api.pageList(PageTab.Mine).unread)

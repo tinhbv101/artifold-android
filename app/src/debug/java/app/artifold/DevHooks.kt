@@ -59,7 +59,10 @@ object DevHooks {
             tail == listOf("notifications") -> 200 to """{"items":${notesJson()},"unread":${unread()}}"""
             tail == listOf("notifications", "read") -> {
                 if (body.contains("\"all\"")) notes.forEach { readNotes += it.id }
-                else Regex("\\d+").findAll(body.substringAfter("[")).forEach { readNotes += it.value.toLong() }
+                else if (body.contains("\"page_id\"")) {
+                    val page = body.substringAfter("\"page_id\":\"").substringBefore('"')
+                    notes.filter { it.page == page }.forEach { readNotes += it.id }
+                } else Regex("\\d+").findAll(body.substringAfter("[")).forEach { readNotes += it.value.toLong() }
                 200 to """{"unread":${unread()}}"""
             }
             method != "GET" -> 204 to ""

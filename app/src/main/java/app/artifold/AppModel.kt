@@ -182,6 +182,10 @@ class AppModel(private val app: Application, val isMock: Boolean) {
         scope.launch { attempt { unread = api.notifications(limit = 1).unread } }
     }
 
+    fun markPageRead(pageId: String) {
+        scope.launch { attempt { unread = api.markPageRead(pageId) } }
+    }
+
     fun openFromPush(pageId: String, ref: String?) {
         if (pageId.isNotBlank()) pendingPage = pageId to refFragment(ref)
     }
