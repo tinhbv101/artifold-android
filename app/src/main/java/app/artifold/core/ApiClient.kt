@@ -5,6 +5,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
@@ -137,9 +138,11 @@ class ApiClient(
     suspend fun logout() { send("DELETE", listOf("auth", "session")) }
     suspend fun me(): User = call("GET", "me")
 
-    suspend fun pages(tab: PageTab, q: String = ""): List<Page> {
+    suspend fun pages(tab: PageTab, q: String = ""): List<Page> = pageList(tab, q).pages
+
+    suspend fun pageList(tab: PageTab, q: String = ""): PageList {
         val query = buildMap { put("tab", tab.wire); if (q.isNotEmpty()) put("q", q) }
-        return call<PagesR>("GET", "pages", query = query).pages
+        return call("GET", "pages", query = query)
     }
 
     suspend fun page(id: String): PageDetail {
@@ -184,6 +187,23 @@ class ApiClient(
     }
     suspend fun emails(q: String): List<String> = call<EmailsR>("GET", "emails", query = mapOf("q" to q)).emails
 
+    suspend fun notifications(before: Long? = null, limit: Int = 50): Notifications {
+        val query = buildMap { put("limit", limit.toString()); if (before != null) put("before", before.toString()) }
+        return call("GET", "notifications", query = query)
+    }
+    suspend fun markRead(ids: List<Long>): Int =
+        readNotes(JsonObject(mapOf("ids" to JsonArray(ids.map(::JsonPrimitive)))))
+    suspend fun markAllRead(): Int = readNotes(JsonObject(mapOf("all" to JsonPrimitive(true))))
+    private suspend fun readNotes(body: JsonObject): Int =
+        call<UnreadR>("POST", "notifications", "read", body = body.toString().toRequestBody(jsonType)).unread
+
+    suspend fun registerPush(platform: String, token: String) {
+        send("POST", listOf("push", "devices"), body = jsonBody("platform" to platform, "token" to token))
+    }
+    suspend fun unregisterPush(platform: String, token: String) {
+        send("DELETE", listOf("push", "devices"), body = jsonBody("platform" to platform, "token" to token))
+    }
+
     suspend fun keys(): List<ApiKey> = call<KeysR>("GET", "keys").keys
     suspend fun createKey(name: String): NewKey = call("POST", "keys", body = jsonBody("name" to name))
     suspend fun deleteKey(id: Long) { send("DELETE", listOf("keys", id.toString())) }
@@ -208,7 +228,7 @@ class ApiClient(
     }
 }
 
-@Serializable private class PagesR(val pages: List<Page>)
+@Serializable private class UnreadR(val unread: Int)
 @Serializable private class VersionsR(val versions: List<Version>)
 @Serializable private class CommentsR(val comments: List<Comment>)
 @Serializable private class KeysR(val keys: List<ApiKey>)

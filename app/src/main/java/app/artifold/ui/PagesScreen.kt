@@ -26,7 +26,10 @@ import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Apartment
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -76,7 +79,11 @@ fun PagesScreen(model: AppModel, nav: Nav) {
     val grid = rememberLazyGridState()
 
     suspend fun load() {
-        error = attempt { pages = model.api.pages(tab, query.trim()) }
+        error = attempt {
+            val list = model.api.pageList(tab, query.trim())
+            pages = list.pages
+            model.unread = list.unread
+        }
     }
 
     LaunchedEffect(tab, query) {
@@ -94,6 +101,11 @@ fun PagesScreen(model: AppModel, nav: Nav) {
     Scaffold(
         topBar = {
             PaperTopBar(heading, actions = {
+                IconButton(onClick = { nav.push(Screen.Activity) }) {
+                    BadgedBox(badge = { if (model.unread > 0) Badge { Text(if (model.unread > 99) "99+" else "${model.unread}") } }) {
+                        Icon(Icons.Outlined.Notifications, if (model.unread > 0) "Hoạt động, ${model.unread} chưa đọc" else "Hoạt động")
+                    }
+                }
                 IconButton(onClick = { nav.push(Screen.Settings) }) { Icon(Icons.Outlined.AccountCircle, "Settings") }
                 IconButton(onClick = { nav.push(Screen.Upload(null)) }) { Icon(Icons.Filled.Add, "New page") }
             })

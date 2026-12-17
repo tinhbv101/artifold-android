@@ -34,12 +34,34 @@ object DevHooks {
         "exports":${when { p.trashed -> "[]"; p.kind == null -> "[\"pdf\",\"png\"]"; p.kind == "design" -> "[\"pdf\"]"; else -> "[\"png\"]" }},
         "kind":${if (p.kind == null) "null" else "\"${p.kind}\""}}"""
 
-    private fun respond(method: String, path: List<String>, query: String?): Pair<Int, String> {
+    private data class N(val id: Long, val kind: String, val page: String, val actor: String, val ref: String, val at: String)
+
+    private val notes = listOf(
+        N(4, "mention", "p2", "Bo Tran", "tth1", "2026-12-11T08:40:00Z"),
+        N(3, "comment", "p1", "Bo Tran", "c1", "2026-12-11T07:10:00Z"),
+        N(2, "share", "p3", "", "", "2026-12-10T16:00:00Z"),
+        N(1, "reply", "p2", "Cy Pham", "tth0", "2026-12-09T10:00:00Z"),
+    )
+    private val readNotes = mutableSetOf(1L)
+    private fun unread() = notes.count { it.id !in readNotes }
+
+    private fun notesJson() = notes.joinToString(",", "[", "]") { n ->
+        """{"id":${n.id},"kind":"${n.kind}","page_id":"${n.page}","page_title":"${pages.first { it.id == n.page }.title}",
+        "actor_name":"${n.actor}","ref":"${n.ref}","created_at":"${n.at}","read":${n.id in readNotes}}"""
+    }
+
+    private fun respond(method: String, path: List<String>, query: String?, body: String): Pair<Int, String> {
         val tail = path.drop(2) // after api/v1
         return when {
             tail == listOf("auth", "token") ->
                 200 to """{"token":"mock","user":{"id":1,"email":"ann@example.com","name":"Ann Lee","avatar_url":"","is_admin":true}}"""
-            tail == listOf("me") -> 200 to """{"id":1,"email":"ann@example.com","name":"Ann Lee","avatar_url":"","is_admin":true}"""
+            tail == listOf("me") -> 200 to """{"id":1,"email":"ann@example.com","name":"Ann Lee","avatar_url":"","is_admin":true,"unread":${unread()},"push":[]}"""
+            tail == listOf("notifications") -> 200 to """{"items":${notesJson()},"unread":${unread()}}"""
+            tail == listOf("notifications", "read") -> {
+                if (body.contains("\"all\"")) notes.forEach { readNotes += it.id }
+                else Regex("\\d+").findAll(body.substringAfter("[")).forEach { readNotes += it.value.toLong() }
+                200 to """{"unread":${unread()}}"""
+            }
             method != "GET" -> 204 to ""
             tail == listOf("pages") -> {
                 val tab = query.orEmpty().substringAfter("tab=").substringBefore('&')
@@ -51,7 +73,7 @@ object DevHooks {
                         else -> !p.trashed
                     }
                 }.sortedByDescending { it.pinned }
-                200 to """{"pages":[${list.joinToString(",") { pageJson(it) }}]}"""
+                200 to """{"pages":[${list.joinToString(",") { pageJson(it) }}],"unread":${unread()}}"""
             }
             tail.size == 2 && tail[0] == "pages" -> {
                 val p = pages.first { it.id == tail[1] }
@@ -77,7 +99,8 @@ object DevHooks {
     fun mockApi(tokens: TokenStore): ApiClient? {
         val client = OkHttpClient.Builder().addInterceptor(Interceptor { chain ->
             val req = chain.request()
-            val (code, body) = respond(req.method, req.url.pathSegments, req.url.encodedQuery)
+            val sent = req.body?.let { b -> okio.Buffer().also { b.writeTo(it) }.readUtf8() }.orEmpty()
+            val (code, body) = respond(req.method, req.url.pathSegments, req.url.encodedQuery, sent)
             Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(code).message("mock")
                 .body(body.toResponseBody()).build()
         }).build()
@@ -93,7 +116,10 @@ object DevHooks {
             <p style="margin:6px 0 0;opacity:.85">Published by ${p.owner}</p></div>
             <div style="padding:20px"><p>This is mock page content rendered in the content web view.</p>
             <div style="display:flex;gap:10px">${(1..3).joinToString("") { "<div style='flex:1;height:${40 + it * 22}px;background:hsl(${p.hue},50%,${50 + it * 8}%);border-radius:8px'></div>" }}</div>
-            <p><a href="https://example.com">An external link</a></p></div>"""
+            <p><a href="https://example.com">An external link</a></p>
+            <p id="hash" style="font:13px monospace"></p></div>
+            <script>const show = () => document.getElementById('hash').textContent = location.hash ? 'Opened at ' + location.hash : '';
+            show(); addEventListener('hashchange', show);</script>"""
         return WebResourceResponse("text/html", "utf-8", html.byteInputStream())
     }
 }

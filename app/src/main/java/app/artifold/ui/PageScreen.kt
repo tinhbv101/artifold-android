@@ -31,6 +31,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +50,7 @@ import app.artifold.core.safeFileName
 import app.artifold.core.isCompactHeight
 import app.artifold.core.exportFileName
 import app.artifold.core.needsFreshFrame
+import app.artifold.core.withFragment
 import kotlinx.coroutines.launch
 
 private enum class Sheet { Share, Comments, Versions }
@@ -56,7 +58,7 @@ private enum class Sheet { Share, Comments, Versions }
 private const val XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 @Composable
-fun PageScreen(model: AppModel, nav: Nav, id: String) {
+fun PageScreen(model: AppModel, nav: Nav, id: String, fragment: String? = null) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var page by remember { mutableStateOf<Page?>(null) }
@@ -64,7 +66,8 @@ fun PageScreen(model: AppModel, nav: Nav, id: String) {
     var loadedAt by remember { mutableLongStateOf(0L) }
     var refreshAfterMs by remember { mutableLongStateOf(600_000L) }
     var error by remember { mutableStateOf<String?>(null) }
-    var sheet by remember { mutableStateOf<Sheet?>(null) }
+    // Saveable so returning from another screen does not reopen the sheet the deep link asked for.
+    var sheet by rememberSaveable { mutableStateOf(if (fragment == "comments") Sheet.Comments else null) }
     var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<String?>(null) }
     val exportGate = remember { DownloadGate(cooldownMs = 0) }
@@ -168,7 +171,8 @@ fun PageScreen(model: AppModel, nav: Nav, id: String) {
         Box(Modifier.padding(inner).fillMaxSize(), Alignment.Center) {
             val url = frameUrl
             when {
-                url != null -> ContentWebView(url, Modifier.fillMaxSize())
+                // The design runtime reads `#thread=` from its own location.
+                url != null -> ContentWebView(withFragment(url, fragment?.takeIf { it != "comments" }), Modifier.fillMaxSize())
                 error != null -> Text("Can't open this page\n$error", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else -> CircularProgressIndicator()
             }

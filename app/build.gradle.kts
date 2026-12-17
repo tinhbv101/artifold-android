@@ -6,6 +6,9 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+// Push needs the user's own Firebase config; without it the app builds and push stays off.
+if (file("google-services.json").exists()) apply(plugin = "com.google.gms.google-services")
+
 fun props(name: String) = Properties().apply {
     rootProject.file(name).takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }
@@ -75,6 +78,7 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:5.4.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+    implementation("com.google.firebase:firebase-messaging:26.0.3")
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     testImplementation("junit:junit:4.13.2")

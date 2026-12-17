@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.webkit.CookieManager
@@ -11,16 +12,21 @@ import android.webkit.WebStorage
 import android.webkit.WebView
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import app.artifold.core.ApiClient
 import app.artifold.core.MemoryTokenStore
 import app.artifold.core.Pkce
+import app.artifold.core.PushRegistrar
+import app.artifold.core.refFragment
+import app.artifold.push.fcmTokens
 import app.artifold.core.UnauthorizedException
 import app.artifold.core.User
 import app.artifold.core.serverUrl
 import app.artifold.ui.ThemeMode
+import app.artifold.ui.attempt
 import app.artifold.ui.ThumbnailCache
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.MainScope
@@ -31,6 +37,8 @@ class AppModel(private val app: Application, val isMock: Boolean) {
     private val settings = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val main = Handler(Looper.getMainLooper())
     val scope = MainScope()
+    private val pushTokens = if (isMock) null else fcmTokens(app)
+    private val push = PushRegistrar(pushTokens)
 
     private var client by mutableStateOf(
         if (isMock) DevHooks.mockApi(MemoryTokenStore()) ?: error("mock API is debug-only")
@@ -41,7 +49,13 @@ class AppModel(private val app: Application, val isMock: Boolean) {
     val api: ApiClient get() = client ?: error("no server set")
     val hasServer get() = client != null
 
-    private fun clientFor(url: okhttp3.HttpUrl) = ApiClient(url, store) { main.post { clearLocalData() } }
+    private fun clientFor(url: okhttp3.HttpUrl) = ApiClient(url, store) {
+        main.post {
+            clearLocalData()
+            // The session is gone, so only the local token can be dropped.
+            scope.launch { push.unregister(null) }
+        }
+    }
 
     /** Saves the server the user typed; false when it is not a valid https address. */
     fun chooseServer(input: String): Boolean {
@@ -54,6 +68,7 @@ class AppModel(private val app: Application, val isMock: Boolean) {
 
     /** Forgets the server; only offered while signed out, and drops any token meant for the old one. */
     fun forgetServer() {
+        scope.launch { push.unregister(null) }
         client?.tokens?.token = null
         store.pendingVerifier = null
         settings.edit { remove("server") }
@@ -66,6 +81,9 @@ class AppModel(private val app: Application, val isMock: Boolean) {
     var starting by mutableStateOf(true)
         private set
     var error by mutableStateOf<String?>(null)
+    var unread by mutableIntStateOf(0)
+    /** A page to open once signed in, from a notification tap: page id and URL fragment. */
+    var pendingPage by mutableStateOf<Pair<String, String?>?>(null)
     var theme by mutableStateOf(
         ThemeMode.entries.firstOrNull { it.name == settings.getString("theme", null) } ?: ThemeMode.System,
     )
@@ -84,7 +102,9 @@ class AppModel(private val app: Application, val isMock: Boolean) {
         val api = client
         if (api?.tokens?.token != null) {
             try {
-                user = api.me()
+                val u = api.me()
+                user = u
+                scope.launch { push.register(api, u.push) }
             } catch (_: UnauthorizedException) {
             } catch (e: CancellationException) {
                 throw e
@@ -126,6 +146,17 @@ class AppModel(private val app: Application, val isMock: Boolean) {
             api.tokens.token = out.token
             user = out.user
             error = null
+            // The token response has no `push`; `me` does.
+            scope.launch {
+                val me = try {
+                    api.me()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+                if (me != null) { user = me; push.register(api, me.push) }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -134,14 +165,40 @@ class AppModel(private val app: Application, val isMock: Boolean) {
     }
 
     fun signOut() = scope.launch {
+        push.unregister(api)
         runCatching { api.logout() }
         api.tokens.token = null
         clearLocalData()
     }
 
+    /** FCM issued a new token; register it if signed in, else the next sign-in will. */
+    fun onPushToken(token: String) = main.post {
+        val u = user ?: return@post
+        scope.launch { push.register(api, u.push, token) }
+    }
+
+    fun refreshUnread() {
+        if (user == null) return
+        scope.launch { attempt { unread = api.notifications(limit = 1).unread } }
+    }
+
+    fun openFromPush(pageId: String, ref: String?) {
+        if (pageId.isNotBlank()) pendingPage = pageId to refFragment(ref)
+    }
+
+    /** True once, on Android 13+, when this server sends FCM pushes and the build has Firebase. */
+    fun takeNotificationAsk(): Boolean {
+        if (Build.VERSION.SDK_INT < 33 || pushTokens == null || "fcm" !in user?.push.orEmpty()) return false
+        if (settings.getBoolean("asked_notifications", false)) return false
+        settings.edit { putBoolean("asked_notifications", true) }
+        return true
+    }
+
     /** Drops what pages left on the device: thumbnails and the web views' cookies, storage and cache. */
     private fun clearLocalData() {
         user = null
+        unread = 0
+        pendingPage = null
         ThumbnailCache.clear(app)
         CookieManager.getInstance().removeAllCookies(null)
         WebStorage.getInstance().deleteAllData()

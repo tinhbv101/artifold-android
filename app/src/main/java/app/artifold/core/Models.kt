@@ -26,6 +26,8 @@ data class User(
     val name: String = "",
     @SerialName("avatar_url") val avatarUrl: String? = null,
     @SerialName("is_admin") val isAdmin: Boolean = false,
+    /** Push providers the server has on ("fcm", "apns"); only `GET /me` carries it. */
+    val push: List<String> = emptyList(),
 )
 
 @Serializable
@@ -138,3 +140,46 @@ data class TokenResponse(val token: String, val user: User)
 class UploadFile(val path: String, val bytes: ByteArray)
 
 class ExportFile(val name: String?, val mime: String, val bytes: ByteArray)
+
+@Serializable
+data class PageList(val pages: List<Page>, val unread: Int = 0)
+
+@Serializable
+data class Notification(
+    val id: Long,
+    val kind: String,
+    @SerialName("page_id") val pageId: String,
+    @SerialName("page_title") val pageTitle: String,
+    @SerialName("actor_name") val actorName: String = "",
+    val ref: String = "",
+    @SerialName("created_at") val createdAt: Time,
+    val read: Boolean = false,
+) {
+    /** Same wording as the web activity page. */
+    val line: String get() {
+        val who = actorName.ifBlank { "Ai đó" }
+        return when (kind) {
+            "mention" -> "$who nhắc bạn trong $pageTitle"
+            "reply" -> "$who trả lời bình luận trong $pageTitle"
+            "share" -> "$who chia sẻ $pageTitle với bạn"
+            else -> "$who bình luận trong $pageTitle"
+        }
+    }
+}
+
+@Serializable
+data class Notifications(val items: List<Notification> = emptyList(), val unread: Int = 0)
+
+// Same id rule as the design runtime, so nothing else can ride into the fragment.
+private val THREAD_ID = Regex("^[A-Za-z0-9_.~:@+-]{1,40}$")
+
+/** `t<thread>` opens that design thread, `c<id>` the page comments; anything else opens the page. */
+fun refFragment(ref: String?): String? = when {
+    ref == null -> null
+    ref.startsWith("t") && THREAD_ID.matches(ref.drop(1)) -> "thread=" + ref.drop(1)
+    ref.startsWith("c") -> "comments"
+    else -> null
+}
+
+fun withFragment(url: String, fragment: String?): String =
+    if (fragment == null) url else url.substringBefore('#') + "#" + fragment

@@ -1,12 +1,16 @@
 package app.artifold.ui
 
+import android.Manifest
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -18,7 +22,9 @@ import app.artifold.core.Version
 
 sealed interface Screen {
     data object Pages : Screen
-    data class Detail(val id: String) : Screen
+    /** [fragment] is handed to the page content, e.g. `thread=…`; `comments` opens the comments sheet. */
+    data class Detail(val id: String, val fragment: String? = null) : Screen
+    data object Activity : Screen
     data class Upload(val page: Page?) : Screen
     data class VersionPreview(val page: Page, val version: Version) : Screen
     data object Settings : Screen
@@ -51,11 +57,22 @@ private fun SignedIn(model: AppModel) {
     val nav = remember { Nav() }
     val holder = rememberSaveableStateHolder()
     BackHandler(nav.stack.size > 1) { nav.pop() }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    LaunchedEffect(model.user) {
+        if (model.takeNotificationAsk()) ask.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+    LaunchedEffect(model.pendingPage) {
+        model.pendingPage?.let { (id, fragment) ->
+            model.pendingPage = null
+            nav.push(Screen.Detail(id, fragment))
+        }
+    }
     val top = nav.top
     holder.SaveableStateProvider(top.toString()) {
         when (top) {
             Screen.Pages -> PagesScreen(model, nav)
-            is Screen.Detail -> PageScreen(model, nav, top.id)
+            is Screen.Detail -> PageScreen(model, nav, top.id, top.fragment)
+            Screen.Activity -> ActivityScreen(model, nav)
             is Screen.Upload -> UploadScreen(model, nav, top.page)
             is Screen.VersionPreview -> VersionPreviewScreen(model, nav, top.page, top.version)
             Screen.Settings -> SettingsScreen(model, nav)

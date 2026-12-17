@@ -43,5 +43,9 @@ class MainActivity : ComponentActivity() {
 
     private fun handle(intent: Intent) {
         if (intent.action == Intent.ACTION_VIEW) intent.dataString?.let(model::handleRedirect)
+        // A tapped push carries its data as extras; reopening from Recents must not replay it.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+            intent.getStringExtra("page_id")?.let { model.openFromPush(it, intent.getStringExtra("ref")) }
+        }
     }
 }
