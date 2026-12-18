@@ -18,6 +18,12 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import app.artifold.core.ApiClient
 import app.artifold.core.MemoryTokenStore
+import app.artifold.core.OfflineStore
+import app.artifold.core.PageFilter
+import app.artifold.core.PageTab
+import app.artifold.core.WidgetState
+import app.artifold.core.widgetPins
+import app.artifold.widget.PinsWidget
 import app.artifold.core.Pkce
 import app.artifold.core.PushRegistrar
 import app.artifold.core.refFragment
@@ -31,6 +37,7 @@ import app.artifold.ui.ThumbnailCache
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
+import java.io.File
 
 class AppModel(private val app: Application, val isMock: Boolean) {
     private val store = SecureStore(app)
@@ -61,6 +68,7 @@ class AppModel(private val app: Application, val isMock: Boolean) {
     fun chooseServer(input: String): Boolean {
         val url = serverUrl(input) ?: return false.also { error = "Enter the https address of your Artifold server." }
         settings.edit { putString("server", url.toString()) }
+        offline.clear()
         error = null
         client = clientFor(url)
         return true
@@ -72,9 +80,12 @@ class AppModel(private val app: Application, val isMock: Boolean) {
         client?.tokens?.token = null
         store.pendingVerifier = null
         settings.edit { remove("server") }
+        offline.clear()
         error = null
         client = null
     }
+
+    val offline = OfflineStore(File(app.cacheDir, "offline"))
 
     var user by mutableStateOf<User?>(null)
         private set
@@ -104,6 +115,7 @@ class AppModel(private val app: Application, val isMock: Boolean) {
             try {
                 val u = api.me()
                 user = u
+                syncPins()
                 scope.launch { push.register(api, u.push) }
             } catch (_: UnauthorizedException) {
             } catch (e: CancellationException) {
@@ -146,6 +158,7 @@ class AppModel(private val app: Application, val isMock: Boolean) {
             api.tokens.token = out.token
             user = out.user
             error = null
+            syncPins()
             // The token response has no `push`; `me` does.
             scope.launch {
                 val me = try {
@@ -177,6 +190,22 @@ class AppModel(private val app: Application, val isMock: Boolean) {
         scope.launch { push.register(api, u.push, token) }
     }
 
+    fun syncPins() {
+        val api = client ?: return
+        if (user == null) return
+        scope.launch {
+            attempt {
+                val pins = widgetPins(api.pageList(PageFilter(PageTab.All)).pages)
+                if (user != null && client === api) PinsWidget.publish(app, WidgetState(signedIn = true, pins = pins))
+            }
+        }
+    }
+
+    suspend fun togglePin(id: String, on: Boolean) {
+        api.setPinned(id, on)
+        syncPins()
+    }
+
     fun refreshUnread() {
         if (user == null) return
         scope.launch { attempt { unread = api.notifications(limit = 1).unread } }
@@ -204,6 +233,8 @@ class AppModel(private val app: Application, val isMock: Boolean) {
         unread = 0
         pendingPage = null
         ThumbnailCache.clear(app)
+        offline.clear()
+        PinsWidget.publish(app, WidgetState())
         CookieManager.getInstance().removeAllCookies(null)
         WebStorage.getInstance().deleteAllData()
         WebView(app).apply { clearCache(true); destroy() }

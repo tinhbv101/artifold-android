@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="paper">#1B1815</color>
+    <color name="ink">#EFE8DD</color>
+    <color name="muted">#A89C90</color>
 </resources>

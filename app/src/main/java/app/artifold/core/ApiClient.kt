@@ -140,9 +140,37 @@ class ApiClient(
 
     suspend fun pages(tab: PageTab, q: String = ""): List<Page> = pageList(tab, q).pages
 
-    suspend fun pageList(tab: PageTab, q: String = ""): PageList {
-        val query = buildMap { put("tab", tab.wire); if (q.isNotEmpty()) put("q", q) }
-        return call("GET", "pages", query = query)
+    suspend fun pageList(tab: PageTab, q: String = ""): PageList = pageList(PageFilter(tab, q))
+
+    suspend fun pageList(filter: PageFilter): PageList = call("GET", "pages", query = filter.query())
+
+    suspend fun tags(): List<Tag> = call<TagsR>("GET", "tags").tags
+    suspend fun folders(): List<Folder> = call<FoldersR>("GET", "folders").folders
+    suspend fun views(): List<SavedView> = call<ViewsR>("GET", "views").views
+
+    suspend fun addToBoard(pageId: String, element: (x: Double, y: Double) -> JsonObject) {
+        val frame = frameUrl(pageId).url
+        val hello = liveHello(LiveBoard.streamUrl(frame))
+        val token = hello.liveToken ?: throw ApiException(403, "You can't edit this board.")
+        val (x, y) = LiveBoard.placement(hello.snapshot)
+        val body = LiveBoard.opsBody(LiveBoard.newId(), element(x, y)).toRequestBody(jsonType)
+        contentCall(Request.Builder().url(LiveBoard.opsUrl(frame, token)).post(body).build()) {}
+    }
+
+    private suspend fun liveHello(url: HttpUrl): LiveHello =
+        contentCall(Request.Builder().url(url).header("Accept", "text/event-stream").build()) { resp ->
+            LiveBoard.readHello(resp.body.source())
+        }
+
+    private suspend fun <T> contentCall(req: Request, read: (Response) -> T): T = http.newCall(req).await().use { resp ->
+        withContext(Dispatchers.IO) {
+            if (!resp.isSuccessful) {
+                val text = runCatching { resp.peekBody(MAX_ERROR_BYTES).string() }.getOrDefault("")
+                val msg = runCatching { json.decodeFromString<JsonObject>(text)["error"]?.jsonPrimitive?.content }.getOrNull()
+                throw ApiException(resp.code, msg ?: "Request failed (${resp.code})")
+            }
+            read(resp)
+        }
     }
 
     suspend fun page(id: String): PageDetail {
@@ -216,6 +244,7 @@ class ApiClient(
     companion object {
         val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
         const val THUMB_MAX_BYTES = 2 * 1024 * 1024
+        private const val MAX_ERROR_BYTES = 64L * 1024
         const val EXPORT_READ_TIMEOUT_MS = 60_000L
         val EXPORT_MIME = mapOf("pdf" to "application/pdf", "png" to "image/png")
 
@@ -230,6 +259,9 @@ class ApiClient(
 }
 
 @Serializable private class UnreadR(val unread: Int)
+@Serializable private class TagsR(val tags: List<Tag> = emptyList())
+@Serializable private class FoldersR(val folders: List<Folder> = emptyList())
+@Serializable private class ViewsR(val views: List<SavedView> = emptyList())
 @Serializable private class VersionsR(val versions: List<Version>)
 @Serializable private class CommentsR(val comments: List<Comment>)
 @Serializable private class KeysR(val keys: List<ApiKey>)

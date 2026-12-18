@@ -42,7 +42,7 @@ enum class Role { @SerialName("owner") Owner, @SerialName("editor") Editor, @Ser
 enum class Visibility { @SerialName("private") Private, @SerialName("shared") Shared, @SerialName("team") Team }
 
 enum class PageTab(val wire: String, val title: String) {
-    Mine("mine", "Mine"), Shared("shared", "Shared"), Team("team", "Team"), Trash("trash", "Trash")
+    Mine("mine", "Mine"), Shared("shared", "Shared"), Team("team", "Team"), All("all", "All"), Trash("trash", "Trash")
 }
 
 @Serializable
@@ -64,6 +64,8 @@ data class Page(
     @SerialName("thumb_rev") val thumbRev: Long = 0,
     /** Export formats the server offers for this page ("pdf", "png"); empty from older servers. */
     val exports: List<String> = emptyList(),
+    val tags: List<String> = emptyList(),
+    @SerialName("folder_id") val folderId: Long? = null,
 ) {
     val thumbKey get() = "$id@$version@$thumbRev"
     val canEdit get() = role != Role.Viewer && deletedAt == null
@@ -72,9 +74,26 @@ data class Page(
         "board" -> "Whiteboard"
         "sheet" -> "Sheet"
         "design" -> "Design"
+        "doc" -> "Doc"
         else -> null
     }
 }
+
+@Serializable
+data class Tag(val name: String, val count: Int = 0)
+
+@Serializable
+data class Folder(
+    val id: Long,
+    val name: String,
+    @SerialName("parent_id") val parentId: Long? = null,
+    @SerialName("can_manage") val canManage: Boolean = false,
+)
+
+fun childFolders(folders: List<Folder>, parent: Long?) = folders.filter { it.parentId == parent }
+
+@Serializable
+data class SavedView(val id: Long, val name: String, val query: String)
 
 @Serializable
 data class FrameUrl(val url: String, @SerialName("refresh_after_ms") val refreshAfterMs: Long)

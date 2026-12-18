@@ -2,4 +2,6 @@
 <resources>
     <color name="paper">#F7F3EC</color>
     <color name="icon_bg">#F7F3EC</color>
+    <color name="ink">#2B2622</color>
+    <color name="muted">#7A6F66</color>
 </resources>

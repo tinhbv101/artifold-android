@@ -23,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
@@ -36,6 +37,7 @@ import app.artifold.core.DOWNLOAD_CHUNK
 import app.artifold.core.DownloadGate
 import app.artifold.core.MAX_BASE64_CHARS
 import app.artifold.core.MAX_DOWNLOAD_BYTES
+import app.artifold.core.OfflineStore
 import app.artifold.core.TOO_LARGE
 import app.artifold.core.boundedJs
 import app.artifold.core.safeFileName
@@ -51,6 +53,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
+import java.io.File
 import java.util.UUID
 import kotlin.coroutines.resume
 
@@ -102,8 +105,9 @@ object ContentPolicy {
 
 /** Full-screen page content. Only a tapped link leaves the content origin, and it opens in the browser. */
 @Composable
-fun ContentWebView(url: String, modifier: Modifier = Modifier) {
+fun ContentWebView(url: String, modifier: Modifier = Modifier, onLoaded: ((WebView) -> Unit)? = null) {
     val scope = rememberCoroutineScope()
+    val loaded by rememberUpdatedState(onLoaded)
     var fullscreen by remember { mutableStateOf<Fullscreen?>(null) }
     BackHandler(fullscreen != null) { fullscreen?.exit() }
     AndroidView(
@@ -124,7 +128,10 @@ fun ContentWebView(url: String, modifier: Modifier = Modifier) {
                     override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail) =
                         ContentPolicy.dropDead(view)
 
-                    override fun onPageFinished(view: WebView, url: String) = Downloads.watchNames(view)
+                    override fun onPageFinished(view: WebView, url: String) {
+                        Downloads.watchNames(view)
+                        if (url == view.getTag(R.id.loaded_url)) loaded?.invoke(view)
+                    }
                 }
                 webChromeClient = object : WebChromeClient() {
                     override fun onShowCustomView(view: View, callback: CustomViewCallback) {
@@ -149,6 +156,39 @@ fun ContentWebView(url: String, modifier: Modifier = Modifier) {
             it.destroy()
         },
     )
+}
+
+@Composable
+fun OfflineWebView(file: File, modifier: Modifier = Modifier) {
+    AndroidView(
+        modifier = modifier,
+        factory = { ctx ->
+            WebView(ctx).apply {
+                settings.javaScriptEnabled = false
+                settings.allowFileAccess = true
+                settings.allowContentAccess = false
+                settings.blockNetworkLoads = true
+                webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                        if (request.hasGesture()) ContentPolicy.openExternally(view.context, request.url)
+                        return true
+                    }
+
+                    override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail) = ContentPolicy.dropDead(view)
+                }
+                loadUrl(Uri.fromFile(file).toString())
+            }
+        },
+        onRelease = { it.destroy() },
+    )
+}
+
+fun saveOfflineCopy(wv: WebView, store: OfflineStore, id: String, title: String) {
+    val target = store.archive(id)
+    val tmp = File(target.path + ".tmp")
+    wv.saveWebArchive(tmp.path, false) { path ->
+        if (path != null && tmp.renameTo(target)) store.saved(id, title) else tmp.delete()
+    }
 }
 
 private fun Context.activity(): Activity =

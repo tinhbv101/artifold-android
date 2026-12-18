@@ -40,11 +40,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -61,40 +62,58 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.artifold.AppModel
 import app.artifold.core.ApiClient
+import app.artifold.core.OfflineEntry
 import app.artifold.core.Page
+import app.artifold.core.PageFilter
 import app.artifold.core.PageTab
 import app.artifold.core.Visibility
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.IOException
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PagesScreen(model: AppModel, nav: Nav) {
-    var tab by rememberSaveable { mutableStateOf(PageTab.Mine) }
-    var query by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable(stateSaver = FilterSaver) { mutableStateOf(PageFilter()) }
+    var query by rememberSaveable { mutableStateOf(filter.q) }
     var pages by remember { mutableStateOf<List<Page>?>(null) }
+    var offline by remember { mutableStateOf<List<OfflineEntry>>(emptyList()) }
+    var facets by remember { mutableStateOf(Facets()) }
     var refreshing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val grid = rememberLazyGridState()
+    val tab = filter.tab
 
     suspend fun load() {
         error = attempt {
-            val list = model.api.pageList(tab, query.trim())
-            pages = list.pages
-            model.unread = list.unread
+            try {
+                val list = model.api.pageList(filter.copy(q = query))
+                pages = list.pages
+                offline = emptyList()
+                model.unread = list.unread
+            } catch (e: IOException) {
+                offline = model.offline.entries()
+                throw e
+            }
         }
+        if (error == null && query.isBlank()) model.syncPins()
     }
 
-    LaunchedEffect(tab, query) {
+    LaunchedEffect(filter, query) {
         if (query.isNotEmpty()) delay(300)
         load()
+    }
+
+    LaunchedEffect(Unit) {
+        attempt { facets = Facets(model.api.tags(), model.api.folders(), model.api.views()) }
     }
 
     val heading = when (tab) {
         PageTab.Mine -> "Your pages"
         PageTab.Shared -> "Shared with you"
         PageTab.Team -> "Team pages"
+        PageTab.All -> "All pages"
         PageTab.Trash -> "Trash"
     }
 
@@ -115,7 +134,7 @@ fun PagesScreen(model: AppModel, nav: Nav) {
             OutlinedTextField(
                 query, { query = it },
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                placeholder = { Text("Search") },
+                placeholder = { Text("Search titles, content, comments, tags…") },
                 leadingIcon = { Icon(Icons.Outlined.Search, null) },
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
@@ -123,10 +142,15 @@ fun PagesScreen(model: AppModel, nav: Nav) {
                     unfocusedContainerColor = cardColor, focusedContainerColor = cardColor,
                 ),
             )
-            PrimaryTabRow(tab.ordinal, containerColor = MaterialTheme.colorScheme.background) {
+            PrimaryScrollableTabRow(tab.ordinal, containerColor = MaterialTheme.colorScheme.background, edgePadding = 8.dp) {
                 PageTab.entries.forEach { t ->
-                    Tab(tab == t, { tab = t; pages = null }, text = { Text(t.title) }, unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Tab(tab == t, { filter = filter.copy(tab = t); pages = null }, text = { Text(t.title) }, unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+            }
+            FilterChips(filter, facets) { f ->
+                filter = f
+                query = f.q
+                pages = null
             }
             PullToRefreshBox(
                 refreshing,
@@ -142,6 +166,16 @@ fun PagesScreen(model: AppModel, nav: Nav) {
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     if (error != null) item(span = { GridItemSpan(maxLineSpan) }) { ErrorText(error) }
+                    if (pages == null && offline.isNotEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Text("Saved for offline reading", style = MaterialTheme.typography.titleMedium)
+                        }
+                        items(offline, key = { "offline:" + it.id }, span = { GridItemSpan(maxLineSpan) }) { e ->
+                            TextButton({ nav.push(Screen.Detail(e.id)) }, Modifier.fillMaxWidth()) {
+                                Text(e.title, Modifier.fillMaxWidth(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
                     val list = pages
                     if (list != null && list.isEmpty()) {
                         item(span = { GridItemSpan(maxLineSpan) }) { Empty(tab, query) }
@@ -151,7 +185,7 @@ fun PagesScreen(model: AppModel, nav: Nav) {
                             scope.launch {
                                 error = attempt {
                                     when (action) {
-                                        CardAction.Pin -> model.api.setPinned(page.id, !page.pinned)
+                                        CardAction.Pin -> model.togglePin(page.id, !page.pinned)
                                         CardAction.Trash -> model.api.trash(page.id)
                                         CardAction.Restore -> model.api.restore(page.id)
                                     }
@@ -172,6 +206,7 @@ private fun Empty(tab: PageTab, query: String) {
         PageTab.Mine -> "Publish from Claude Code, or tap + to upload."
         PageTab.Shared -> "Pages people share with you show up here."
         PageTab.Team -> "Pages shared with the whole team show up here."
+        PageTab.All -> "Your pages, pages shared with you and team pages show up here."
         PageTab.Trash -> "Trashed pages show up here."
     }
     Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -221,6 +256,12 @@ private fun PageCard(page: Page, api: ApiClient, onOpen: () -> Unit, onAction: (
                     }
                     Icon(icon, null, Modifier.size(12.dp), tint = muted)
                     Text(" $label", style = MaterialTheme.typography.labelSmall, color = muted)
+                }
+                if (page.tags.isNotEmpty()) {
+                    Text(
+                        page.tags.joinToString(" ") { "#$it" },
+                        style = MaterialTheme.typography.labelSmall, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }

@@ -21,7 +21,8 @@ object DevHooks {
         P("p1", "Q4 roadmap", "Ann Lee", "team", true, 18),
         P("p2", "Design review: onboarding", "Ann Lee", "shared", false, 200, kind = "design"),
         P("p3", "Latency report, December", "Bo Tran", "private", false, 140, kind = "sheet"),
-        P("p4", "Release planning board", "Ann Lee", "team", false, 40, kind = "board"),
+        P("p4", "Release planning board", "Ann Lee", "team", true, 40, kind = "board"),
+        P("p6", "Meeting notes", "Bo Tran", "team", true, 260, kind = "doc"),
         P("p5", "Old draft", "Ann Lee", "private", false, 0, trashed = true),
     )
 
@@ -32,6 +33,7 @@ object DevHooks {
         "thumb_url":null,
         "export_url":${if (p.kind == "sheet") "\"$API/api/v1/pages/${p.id}/export.xlsx\"" else "null"},
         "exports":${when { p.trashed -> "[]"; p.kind == null -> "[\"pdf\",\"png\"]"; p.kind == "design" -> "[\"pdf\"]"; else -> "[\"png\"]" }},
+        "tags":${if (p.pinned) "[\"q4\"]" else "[]"},"folder_id":${if (p.kind == null) "1" else "null"},
         "kind":${if (p.kind == null) "null" else "\"${p.kind}\""}}"""
 
     private data class N(val id: Long, val kind: String, val page: String, val actor: String, val ref: String, val at: String)
@@ -66,6 +68,9 @@ object DevHooks {
                 200 to """{"unread":${unread()}}"""
             }
             method != "GET" -> 204 to ""
+            tail == listOf("tags") -> 200 to """{"tags":[{"name":"q4","count":3}]}"""
+            tail == listOf("folders") -> 200 to """{"folders":[{"id":1,"name":"Planning","parent_id":null,"can_manage":true},{"id":2,"name":"2027","parent_id":1,"can_manage":true}]}"""
+            tail == listOf("views") -> 200 to """{"views":[{"id":1,"name":"Boards","query":"kind=board&tab=all"}]}"""
             tail == listOf("pages") -> {
                 val tab = query.orEmpty().substringAfter("tab=").substringBefore('&')
                 val list = pages.filter { p ->

@@ -2,6 +2,7 @@ package app.artifold.ui
 
 import android.widget.Toast
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -43,6 +44,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import app.artifold.AppModel
 import app.artifold.core.ApiClient
+import app.artifold.core.ApiException
+import app.artifold.core.OfflineEntry
 import app.artifold.core.DownloadGate
 import app.artifold.core.MAX_EXPORT_BYTES
 import app.artifold.core.Page
@@ -52,8 +55,11 @@ import app.artifold.core.exportFileName
 import app.artifold.core.needsFreshFrame
 import app.artifold.core.withFragment
 import kotlinx.coroutines.launch
+import java.io.IOException
 
 private enum class Sheet { Share, Comments, Versions }
+
+private const val NEEDS_NETWORK = "Needs a network connection"
 
 private const val XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -66,6 +72,7 @@ fun PageScreen(model: AppModel, nav: Nav, id: String, fragment: String? = null) 
     var loadedAt by remember { mutableLongStateOf(0L) }
     var refreshAfterMs by remember { mutableLongStateOf(600_000L) }
     var error by remember { mutableStateOf<String?>(null) }
+    var offlineCopy by remember { mutableStateOf<OfflineEntry?>(null) }
     // Saveable so returning from another screen does not reopen the sheet the deep link asked for.
     var sheet by rememberSaveable { mutableStateOf(if (fragment == "comments") Sheet.Comments else null) }
     var menu by remember { mutableStateOf(false) }
@@ -74,7 +81,17 @@ fun PageScreen(model: AppModel, nav: Nav, id: String, fragment: String? = null) 
 
     suspend fun load() {
         error = attempt {
-            val d = model.api.page(id)
+            val d = try {
+                model.api.page(id)
+            } catch (e: IOException) {
+                if (frameUrl != null) throw e
+                offlineCopy = model.offline.entries().firstOrNull { it.id == id } ?: throw IOException(NEEDS_NETWORK)
+                return@attempt
+            } catch (e: ApiException) {
+                if (e.status == 403 || e.status == 404) model.offline.remove(id)
+                throw e
+            }
+            offlineCopy = null
             if (page == null) model.markPageRead(id)
             // Each fetch signs a new URL; reload only for a new version so pin and rename keep the reader's place.
             if (frameUrl == null || d.page.version != page?.version) {
@@ -115,7 +132,7 @@ fun PageScreen(model: AppModel, nav: Nav, id: String, fragment: String? = null) 
     val bars = !isCompactHeight(LocalConfiguration.current.screenHeightDp)
     Scaffold(
         topBar = {
-            if (bars) PaperTopBar(p?.title.orEmpty(), onBack = nav::pop, actions = {
+            if (bars) PaperTopBar(p?.title ?: offlineCopy?.title.orEmpty(), onBack = nav::pop, actions = {
                 if (p != null && (p.canEdit || p.isOwner || p.exportUrl != null || p.exports.isNotEmpty())) {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
                     DropdownMenu(menu, { menu = false }) {
@@ -153,7 +170,7 @@ fun PageScreen(model: AppModel, nav: Nav, id: String, fragment: String? = null) 
         bottomBar = {
             if (p != null && bars) BottomAppBar(containerColor = cardColor) {
                 if (p.deletedAt == null) {
-                    IconButton({ act { model.api.setPinned(id, !p.pinned); load() } }, Modifier.weight(1f)) {
+                    IconButton({ act { model.togglePin(id, !p.pinned); load() } }, Modifier.weight(1f)) {
                         Icon(if (p.pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin, if (p.pinned) "Unpin" else "Pin")
                     }
                     IconButton({ sheet = Sheet.Share }, Modifier.weight(1f)) { Icon(Icons.Outlined.PersonAdd, "Share") }
@@ -171,13 +188,25 @@ fun PageScreen(model: AppModel, nav: Nav, id: String, fragment: String? = null) 
     ) { inner ->
         Box(Modifier.padding(inner).fillMaxSize(), Alignment.Center) {
             val url = frameUrl
+            val copy = offlineCopy
             when {
                 // The design runtime reads `#thread=` from its own location.
-                url != null -> ContentWebView(withFragment(url, fragment?.takeIf { it != "comments" }), Modifier.fillMaxSize())
+                url != null -> ContentWebView(
+                    withFragment(url, fragment?.takeIf { it != "comments" }),
+                    Modifier.fillMaxSize(),
+                    onLoaded = { wv ->
+                        page?.takeIf { it.kind == null && it.deletedAt == null }?.let { saveOfflineCopy(wv, model.offline, id, it.title) }
+                    },
+                )
+                copy != null -> Column(Modifier.fillMaxSize()) {
+                    Text("Offline copy", Modifier.padding(8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    model.offline.find(id)?.let { OfflineWebView(it, Modifier.fillMaxSize()) }
+                }
+                error == NEEDS_NETWORK -> Text(NEEDS_NETWORK, Modifier.padding(24.dp), style = MaterialTheme.typography.titleMedium)
                 error != null -> Text("Can't open this page\n$error", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else -> CircularProgressIndicator()
             }
-            if (url != null && error != null) {
+            if ((url != null || copy != null) && error != null) {
                 ErrorText(error, Modifier.align(Alignment.TopCenter).padding(8.dp))
             }
         }

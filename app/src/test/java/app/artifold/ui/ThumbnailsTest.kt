@@ -2,6 +2,7 @@ package app.artifold.ui
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Article
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Draw
 import app.artifold.core.Page
 import app.artifold.core.Person
@@ -26,4 +27,7 @@ class ThumbnailsTest {
 
     @Test fun plainPageWithoutThumbShowsArticleIcon() =
         assertEquals(Icons.AutoMirrored.Outlined.Article, thumbIcon(page(null, null)))
+
+    @Test fun docPageWithoutThumbShowsDocIcon() =
+        assertEquals(Icons.Outlined.Description, thumbIcon(page("doc", null)))
 }
