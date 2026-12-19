@@ -6,6 +6,7 @@ import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -33,6 +34,12 @@ class OrganizeTest {
         assertEquals("Doc", pages[0].kindLabel)
         assertEquals(emptyList<String>(), pages[1].tags)
         assertNull(pages[1].folderId)
+    }
+
+    @Test fun tasksAndFormKindsHaveLabelsAndFilters() {
+        assertEquals("Tasks", Page("p", "T", 1, Person("a@x.test"), Role.Owner, Visibility.Team, updatedAt = java.time.Instant.EPOCH, kind = "tasks").kindLabel)
+        assertEquals("Form", Page("p", "T", 1, Person("a@x.test"), Role.Owner, Visibility.Team, updatedAt = java.time.Instant.EPOCH, kind = "form").kindLabel)
+        assertTrue(PAGE_KINDS.containsAll(listOf("tasks" to "Tasks", "form" to "Form")))
     }
 
     @Test fun filterBuildsQuery() = runTest {

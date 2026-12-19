@@ -75,6 +75,8 @@ data class Page(
         "sheet" -> "Sheet"
         "design" -> "Design"
         "doc" -> "Doc"
+        "tasks" -> "Tasks"
+        "form" -> "Form"
         else -> null
     }
 }
@@ -174,10 +176,15 @@ data class Notification(
     @SerialName("created_at") val createdAt: Time,
     val read: Boolean = false,
 ) {
-    /** Same wording as the web activity page. */
+    /** Same wording as the web activity page; task and review notices are in English. */
     val line: String get() {
         val who = actorName.ifBlank { "Ai đó" }
+        val someone = actorName.ifBlank { "Someone" }
         return when (kind) {
+            "assign" -> "$someone assigned you a task in $pageTitle"
+            "due" -> "A task of yours is due soon in $pageTitle"
+            "review_request" -> "$someone asked you to review $pageTitle"
+            "review_decision" -> "$someone answered your review request on $pageTitle"
             "mention" -> "$who nhắc bạn trong $pageTitle"
             "reply" -> "$who trả lời bình luận trong $pageTitle"
             "share" -> "$who chia sẻ $pageTitle với bạn"
@@ -208,10 +215,12 @@ suspend fun reloadFeed(want: Int, limit: Int, fetch: suspend (before: Long?) -> 
 // Same id rule as the design runtime, so nothing else can ride into the fragment.
 private val THREAD_ID = Regex("^[A-Za-z0-9_.~:@+-]{1,40}$")
 
-/** `t<thread>` opens that design thread, `c<id>` the page comments; anything else opens the page. */
+/** `t<thread>` opens that design thread, `c<id>` the page comments, `k<card>` a task card, `r<round>` the review; anything else opens the page. */
 fun refFragment(ref: String?): String? = when {
     ref == null -> null
     ref.startsWith("t") && THREAD_ID.matches(ref.drop(1)) -> "thread=" + ref.drop(1)
+    ref.startsWith("k") && THREAD_ID.matches(ref.drop(1)) -> "card=" + ref.drop(1)
+    ref.startsWith("r") && ref.length > 1 && ref.drop(1).all(Char::isDigit) -> "review"
     ref.startsWith("c") -> "comments"
     else -> null
 }

@@ -183,12 +183,16 @@ fun OfflineWebView(file: File, modifier: Modifier = Modifier) {
     )
 }
 
-fun saveOfflineCopy(wv: WebView, store: OfflineStore, id: String, title: String) {
+fun saveOfflineCopy(wv: WebView, store: OfflineStore, id: String, title: String, kind: String? = null) {
     val target = store.archive(id)
     val tmp = File(target.path + ".tmp")
     wv.saveWebArchive(tmp.path, false) { path ->
-        if (path != null && tmp.renameTo(target)) store.saved(id, title) else tmp.delete()
+        if (path != null && tmp.renameTo(target)) store.saved(id, title, kind) else tmp.delete()
     }
+}
+
+suspend fun WebView.evaluate(script: String): Any? = suspendCancellableCoroutine { c ->
+    evaluateJavascript(script) { c.resume(JSONArray("[$it]").opt(0)) }
 }
 
 private fun Context.activity(): Activity =

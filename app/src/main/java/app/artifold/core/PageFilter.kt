@@ -8,6 +8,8 @@ val PAGE_KINDS = listOf(
     "sheet" to "Sheet",
     "design" to "Design",
     "doc" to "Doc",
+    "tasks" to "Tasks",
+    "form" to "Form",
     "plain" to "Plain page",
 )
 

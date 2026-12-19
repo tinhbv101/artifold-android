@@ -41,6 +41,8 @@ class PinsWidget : AppWidgetProvider() {
             "sheet" -> R.drawable.ic_kind_sheet
             "design" -> R.drawable.ic_kind_design
             "doc" -> R.drawable.ic_kind_doc
+            "tasks" -> R.drawable.ic_kind_tasks
+            "form" -> R.drawable.ic_kind_form
             else -> R.drawable.ic_kind_page
         }
 

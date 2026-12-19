@@ -19,6 +19,7 @@ import androidx.core.content.edit
 import app.artifold.core.ApiClient
 import app.artifold.core.MemoryTokenStore
 import app.artifold.core.OfflineStore
+import app.artifold.core.PendingOpsStore
 import app.artifold.core.PageFilter
 import app.artifold.core.PageTab
 import app.artifold.core.WidgetState
@@ -69,6 +70,7 @@ class AppModel(private val app: Application, val isMock: Boolean) {
         val url = serverUrl(input) ?: return false.also { error = "Enter the https address of your Artifold server." }
         settings.edit { putString("server", url.toString()) }
         offline.clear()
+        pending.clear()
         error = null
         client = clientFor(url)
         return true
@@ -81,11 +83,13 @@ class AppModel(private val app: Application, val isMock: Boolean) {
         store.pendingVerifier = null
         settings.edit { remove("server") }
         offline.clear()
+        pending.clear()
         error = null
         client = null
     }
 
     val offline = OfflineStore(File(app.cacheDir, "offline"))
+    val pending = PendingOpsStore(File(app.noBackupFilesDir, "pending-ops"))
 
     var user by mutableStateOf<User?>(null)
         private set
@@ -234,6 +238,7 @@ class AppModel(private val app: Application, val isMock: Boolean) {
         pendingPage = null
         ThumbnailCache.clear(app)
         offline.clear()
+        pending.clear()
         PinsWidget.publish(app, WidgetState())
         CookieManager.getInstance().removeAllCookies(null)
         WebStorage.getInstance().deleteAllData()

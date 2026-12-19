@@ -4,6 +4,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Draw
+import androidx.compose.material.icons.automirrored.outlined.ListAlt
+import androidx.compose.material.icons.outlined.ViewKanban
 import app.artifold.core.Page
 import app.artifold.core.Person
 import app.artifold.core.Role
@@ -30,4 +32,9 @@ class ThumbnailsTest {
 
     @Test fun docPageWithoutThumbShowsDocIcon() =
         assertEquals(Icons.Outlined.Description, thumbIcon(page("doc", null)))
+
+    @Test fun tasksAndFormPagesWithoutThumbShowKindIcons() {
+        assertEquals(Icons.Outlined.ViewKanban, thumbIcon(page("tasks", null)))
+        assertEquals(Icons.AutoMirrored.Outlined.ListAlt, thumbIcon(page("form", null)))
+    }
 }

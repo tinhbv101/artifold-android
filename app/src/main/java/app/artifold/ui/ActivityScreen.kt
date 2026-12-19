@@ -13,7 +13,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.FactCheck
+import androidx.compose.material.icons.outlined.AssignmentInd
+import androidx.compose.material.icons.outlined.Event
+import androidx.compose.material.icons.outlined.RateReview
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -32,6 +38,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -144,7 +151,9 @@ private fun NoteRow(n: Notification, onClick: () -> Unit) {
             Modifier.size(36.dp).background(if (n.read) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.primaryContainer, CircleShape),
             Alignment.Center,
         ) {
-            Text(n.actorName.ifBlank { "Ai đó" }.take(1).uppercase(), style = MaterialTheme.typography.titleSmall)
+            val icon = noteIcon(n.kind)
+            if (icon != null) Icon(icon, null, Modifier.size(20.dp))
+            else Text(n.actorName.ifBlank { "Ai đó" }.take(1).uppercase(), style = MaterialTheme.typography.titleSmall)
         }
         Column(Modifier.weight(1f)) {
             Text(n.line, style = MaterialTheme.typography.bodyMedium, fontWeight = if (n.read) FontWeight.Normal else FontWeight.SemiBold)
@@ -152,4 +161,12 @@ private fun NoteRow(n: Notification, onClick: () -> Unit) {
         }
         if (!n.read) Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
     }
+}
+
+internal fun noteIcon(kind: String): ImageVector? = when (kind) {
+    "assign" -> Icons.Outlined.AssignmentInd
+    "due" -> Icons.Outlined.Event
+    "review_request" -> Icons.Outlined.RateReview
+    "review_decision" -> Icons.AutoMirrored.Outlined.FactCheck
+    else -> null
 }

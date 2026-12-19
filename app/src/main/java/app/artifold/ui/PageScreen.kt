@@ -1,10 +1,14 @@
 package app.artifold.ui
 
+import android.webkit.WebView
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Comment
 import androidx.compose.material.icons.filled.MoreVert
@@ -45,7 +49,11 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import app.artifold.AppModel
 import app.artifold.core.ApiClient
 import app.artifold.core.ApiException
+import app.artifold.core.OFFLINE_EDIT_KINDS
 import app.artifold.core.OfflineEntry
+import app.artifold.core.offlineLabel
+import app.artifold.core.showWaiting
+import app.artifold.core.waitingLabel
 import app.artifold.core.DownloadGate
 import app.artifold.core.MAX_EXPORT_BYTES
 import app.artifold.core.Page
@@ -54,7 +62,9 @@ import app.artifold.core.isCompactHeight
 import app.artifold.core.exportFileName
 import app.artifold.core.needsFreshFrame
 import app.artifold.core.withFragment
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
 import java.io.IOException
 
 private enum class Sheet { Share, Comments, Versions }
@@ -78,6 +88,8 @@ fun PageScreen(model: AppModel, nav: Nav, id: String, fragment: String? = null) 
     var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<String?>(null) }
     val exportGate = remember { DownloadGate(cooldownMs = 0) }
+    val sync = remember(id) { PageSync(model, id) }
+    var web by remember { mutableStateOf<WebView?>(null) }
 
     suspend fun load() {
         error = attempt {
@@ -88,7 +100,10 @@ fun PageScreen(model: AppModel, nav: Nav, id: String, fragment: String? = null) 
                 offlineCopy = model.offline.entries().firstOrNull { it.id == id } ?: throw IOException(NEEDS_NETWORK)
                 return@attempt
             } catch (e: ApiException) {
-                if (e.status == 403 || e.status == 404) model.offline.remove(id)
+                if (e.status == 403 || e.status == 404) {
+                    model.offline.remove(id)
+                    model.pending.save(id, JsonArray(emptyList()))
+                }
                 throw e
             }
             offlineCopy = null
@@ -116,6 +131,32 @@ fun PageScreen(model: AppModel, nav: Nav, id: String, fragment: String? = null) 
     }
 
     LaunchedEffect(id) { load() }
+    val syncing = web != null && page?.kind in OFFLINE_EDIT_KINDS
+    LaunchedEffect(web, syncing) {
+        val wv = web ?: return@LaunchedEffect
+        while (syncing) {
+            page?.let { sync.tick(wv, it) }
+            delay(SYNC_EVERY_MS)
+        }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
+        val wv = web
+        val p = page
+        if (syncing && wv != null && p != null) scope.launch { sync.tick(wv, p) }
+    }
+    var leaving by remember { mutableStateOf(false) }
+    fun leave() {
+        if (leaving) return
+        val wv = web
+        val p = page
+        if (!syncing || wv == null || p == null) return nav.pop()
+        leaving = true
+        scope.launch {
+            sync.tick(wv, p)
+            nav.pop()
+        }
+    }
+    BackHandler(syncing) { leave() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         if (frameUrl != null && needsFreshFrame(page?.kind, System.currentTimeMillis() - loadedAt, refreshAfterMs)) {
             act {
@@ -132,7 +173,7 @@ fun PageScreen(model: AppModel, nav: Nav, id: String, fragment: String? = null) 
     val bars = !isCompactHeight(LocalConfiguration.current.screenHeightDp)
     Scaffold(
         topBar = {
-            if (bars) PaperTopBar(p?.title ?: offlineCopy?.title.orEmpty(), onBack = nav::pop, actions = {
+            if (bars) PaperTopBar(p?.title ?: offlineCopy?.title.orEmpty(), onBack = ::leave, actions = {
                 if (p != null && (p.canEdit || p.isOwner || p.exportUrl != null || p.exports.isNotEmpty())) {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
                     DropdownMenu(menu, { menu = false }) {
@@ -196,18 +237,24 @@ fun PageScreen(model: AppModel, nav: Nav, id: String, fragment: String? = null) 
                     Modifier.fillMaxSize(),
                     onLoaded = { wv ->
                         page?.takeIf { it.kind == null && it.deletedAt == null }?.let { saveOfflineCopy(wv, model.offline, id, it.title) }
+                        sync.loaded(url)
+                        web = wv
                     },
                 )
                 copy != null -> Column(Modifier.fillMaxSize()) {
-                    Text("Offline copy", Modifier.padding(8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    StatusLine(offlineLabel(copy.kind, sync.waiting))
                     model.offline.find(id)?.let { OfflineWebView(it, Modifier.fillMaxSize()) }
                 }
                 error == NEEDS_NETWORK -> Text(NEEDS_NETWORK, Modifier.padding(24.dp), style = MaterialTheme.typography.titleMedium)
                 error != null -> Text("Can't open this page\n$error", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else -> CircularProgressIndicator()
             }
-            if ((url != null || copy != null) && error != null) {
-                ErrorText(error, Modifier.align(Alignment.TopCenter).padding(8.dp))
+            if (url != null && showWaiting(sync.live, sync.waiting)) {
+                StatusLine(waitingLabel(sync.waiting), Modifier.align(Alignment.BottomCenter).background(cardColor, CircleShape))
+            }
+            val shown = error ?: sync.notice
+            if ((url != null || copy != null) && shown != null) {
+                ErrorText(shown, Modifier.align(Alignment.TopCenter).padding(8.dp))
             }
         }
     }
@@ -234,3 +281,7 @@ fun PageScreen(model: AppModel, nav: Nav, id: String, fragment: String? = null) 
         )
     }
 }
+
+@Composable
+private fun StatusLine(text: String, modifier: Modifier = Modifier) =
+    Text(text, modifier.padding(8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

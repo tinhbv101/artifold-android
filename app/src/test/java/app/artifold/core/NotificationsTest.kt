@@ -107,6 +107,22 @@ class NotificationsTest {
         assertFalse(every.hasMore)
     }
 
+    @Test fun taskAndReviewLinesAreEnglish() {
+        assertEquals("Ann assigned you a task in Plan", note("assign").line)
+        assertEquals("A task of yours is due soon in Plan", note("due", actor = "").line)
+        assertEquals("Ann asked you to review Plan", note("review_request").line)
+        assertEquals("Ann answered your review request on Plan", note("review_decision").line)
+        assertEquals("Someone assigned you a task in Plan", note("assign", actor = " ").line)
+    }
+
+    @Test fun taskAndReviewRefsOpenCardAndReview() {
+        assertEquals("card=card:1", refFragment("kcard:1"))
+        assertEquals("review", refFragment("r3"))
+        assertNull(refFragment("k"))
+        assertNull(refFragment("ka#b"))
+        assertNull(refFragment("rx"))
+    }
+
     @Test fun pageListAndMeCarryUnreadAndPush() = runTest {
         enqueue("""{"pages":[],"unread":4}""")
         assertEquals(4, api.pageList(PageTab.Mine).unread)
