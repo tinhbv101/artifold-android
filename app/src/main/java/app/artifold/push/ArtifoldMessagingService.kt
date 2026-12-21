@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.core.content.ContextCompat
 import app.artifold.ArtifoldApplication
 import app.artifold.core.PushTokens
+import app.artifold.core.QuickPush
 import com.google.android.gms.tasks.Task
 import com.google.firebase.FirebaseApp
 import com.google.firebase.messaging.FirebaseMessaging
@@ -13,15 +14,14 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-/** Background pushes are drawn by the system; a tap opens MainActivity with `page_id` and `ref` extras. */
 class ArtifoldMessagingService : FirebaseMessagingService() {
     override fun onNewToken(token: String) {
         // FCM calls this off the main thread; creating the model there could race MainActivity.
         ContextCompat.getMainExecutor(this).execute { (application as ArtifoldApplication).model(false).onPushToken(token) }
     }
 
-    // Foreground pushes are not drawn; the bell's count is refreshed instead.
     override fun onMessageReceived(message: RemoteMessage) {
+        QuickPush.from(message.data)?.let { QuickActionNotifications.show(this, it) }
         ContextCompat.getMainExecutor(this).execute { (application as ArtifoldApplication).model(false).refreshUnread() }
     }
 }

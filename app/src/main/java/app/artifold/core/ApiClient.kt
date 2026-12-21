@@ -233,6 +233,12 @@ class ApiClient(
         send("DELETE", listOf("push", "devices"), body = jsonBody("platform" to platform, "token" to token))
     }
 
+    suspend fun decideReview(id: String, round: Int, decision: String, note: String) {
+        send("POST", listOf("pages", id, "review", "rounds", round.toString(), "decide"),
+            body = jsonBody("decision" to decision, "note" to note.trim()))
+    }
+    suspend fun markCardDone(id: String, card: String) { send("POST", listOf("pages", id, "tasks", "cards", card, "done")) }
+
     suspend fun keys(): List<ApiKey> = call<KeysR>("GET", "keys").keys
     suspend fun createKey(name: String): NewKey = call("POST", "keys", body = jsonBody("name" to name))
     suspend fun deleteKey(id: Long) { send("DELETE", listOf("keys", id.toString())) }

@@ -71,6 +71,9 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/pins_widget_info" />
         </receiver>
+        <receiver
+            android:name=".push.QuickActionReceiver"
+            android:exported="false" />
         <service
             android:name=".push.ArtifoldMessagingService"
             android:exported="false">
