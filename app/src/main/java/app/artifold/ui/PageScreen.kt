@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
@@ -47,16 +48,21 @@ import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import app.artifold.AppModel
+import app.artifold.core.AccessGrowsException
 import app.artifold.core.ApiClient
 import app.artifold.core.ApiException
 import app.artifold.core.OFFLINE_EDIT_KINDS
 import app.artifold.core.OfflineEntry
+import app.artifold.core.heldLabel
+import app.artifold.core.UNSTORED
 import app.artifold.core.offlineLabel
 import app.artifold.core.showWaiting
 import app.artifold.core.waitingLabel
 import app.artifold.core.DownloadGate
 import app.artifold.core.MAX_EXPORT_BYTES
+import app.artifold.core.Frame
 import app.artifold.core.Page
+import app.artifold.core.PageDetail
 import app.artifold.core.safeFileName
 import app.artifold.core.isCompactHeight
 import app.artifold.core.exportFileName
@@ -64,7 +70,6 @@ import app.artifold.core.needsFreshFrame
 import app.artifold.core.withFragment
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonArray
 import java.io.IOException
 
 private enum class Sheet { Share, Comments, Versions }
@@ -78,7 +83,7 @@ fun PageScreen(model: AppModel, nav: Nav, id: String, fragment: String? = null) 
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var page by remember { mutableStateOf<Page?>(null) }
-    var frameUrl by remember { mutableStateOf<String?>(null) }
+    var frame by remember { mutableStateOf<Frame?>(null) }
     var loadedAt by remember { mutableLongStateOf(0L) }
     var refreshAfterMs by remember { mutableLongStateOf(600_000L) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -86,39 +91,51 @@ fun PageScreen(model: AppModel, nav: Nav, id: String, fragment: String? = null) 
     // Saveable so returning from another screen does not reopen the sheet the deep link asked for.
     var sheet by rememberSaveable { mutableStateOf(if (fragment == "comments") Sheet.Comments else null) }
     var menu by remember { mutableStateOf(false) }
+    var asked by remember { mutableStateOf<AccessGrowsException?>(null) }
     var renaming by remember { mutableStateOf<String?>(null) }
     val exportGate = remember { DownloadGate(cooldownMs = 0) }
     val sync = remember(id) { PageSync(model, id) }
     var web by remember { mutableStateOf<WebView?>(null) }
+
+    fun show(d: PageDetail) {
+        frame = d.frame
+        refreshAfterMs = d.refreshAfterMs
+        loadedAt = System.currentTimeMillis()
+    }
 
     suspend fun load() {
         error = attempt {
             val d = try {
                 model.api.page(id)
             } catch (e: IOException) {
-                if (frameUrl != null) throw e
+                if (frame != null) throw e
                 offlineCopy = model.offline.entries().firstOrNull { it.id == id } ?: throw IOException(NEEDS_NETWORK)
                 return@attempt
             } catch (e: ApiException) {
                 if (e.status == 403 || e.status == 404) {
                     model.offline.remove(id)
-                    model.pending.save(id, JsonArray(emptyList()))
+                    model.pending.save(id, emptyList())
                 }
                 throw e
             }
             offlineCopy = null
             if (page == null) model.markPageRead(id)
             // Each fetch signs a new URL; reload only for a new version so pin and rename keep the reader's place.
-            if (frameUrl == null || d.page.version != page?.version) {
-                frameUrl = d.frameUrl
-                refreshAfterMs = d.refreshAfterMs
-                loadedAt = System.currentTimeMillis()
-            }
+            if (d.page.version != frame?.version) show(d)
             page = d.page
         }
     }
 
     fun act(block: suspend () -> Unit) = scope.launch { error = attempt(block) }
+
+    fun restore(confirm: String? = null) = act {
+        try {
+            model.api.restore(id, confirm)
+            load()
+        } catch (e: AccessGrowsException) {
+            asked = e
+        }
+    }
 
     // One export at a time: a render holds a server slot for up to 30 s.
     fun export(block: suspend () -> Unit) {
@@ -131,7 +148,7 @@ fun PageScreen(model: AppModel, nav: Nav, id: String, fragment: String? = null) 
     }
 
     LaunchedEffect(id) { load() }
-    val syncing = web != null && page?.kind in OFFLINE_EDIT_KINDS
+    val syncing = web != null && frame?.kind in OFFLINE_EDIT_KINDS
     LaunchedEffect(web, syncing) {
         val wv = web ?: return@LaunchedEffect
         while (syncing) {
@@ -158,12 +175,11 @@ fun PageScreen(model: AppModel, nav: Nav, id: String, fragment: String? = null) 
     }
     BackHandler(syncing) { leave() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        if (frameUrl != null && needsFreshFrame(page?.kind, System.currentTimeMillis() - loadedAt, refreshAfterMs)) {
+        if (frame != null && needsFreshFrame(frame?.kind, System.currentTimeMillis() - loadedAt, refreshAfterMs)) {
             act {
-                val f = model.api.frameUrl(id)
-                frameUrl = f.url
-                refreshAfterMs = f.refreshAfterMs
-                loadedAt = System.currentTimeMillis()
+                val d = model.api.page(id)
+                show(d)
+                page = d.page
             }
         }
     }
@@ -202,7 +218,7 @@ fun PageScreen(model: AppModel, nav: Nav, id: String, fragment: String? = null) 
                                 act { model.api.trash(id); nav.pop() }
                             })
                         } else if (p.isOwner) {
-                            DropdownMenuItem({ Text("Restore") }, { menu = false; act { model.api.restore(id); load() } })
+                            DropdownMenuItem({ Text("Restore") }, { menu = false; restore() })
                         }
                     }
                 }
@@ -228,16 +244,17 @@ fun PageScreen(model: AppModel, nav: Nav, id: String, fragment: String? = null) 
         },
     ) { inner ->
         Box(Modifier.padding(inner).fillMaxSize(), Alignment.Center) {
-            val url = frameUrl
+            val shownFrame = frame
+            val url = shownFrame?.url
             val copy = offlineCopy
             when {
                 // The design runtime reads `#thread=` from its own location.
-                url != null -> ContentWebView(
-                    withFragment(url, fragment?.takeIf { it != "comments" }),
+                shownFrame != null -> ContentWebView(
+                    withFragment(shownFrame.url, fragment?.takeIf { it != "comments" }),
                     Modifier.fillMaxSize(),
                     onLoaded = { wv ->
                         page?.takeIf { it.kind == null && it.deletedAt == null }?.let { saveOfflineCopy(wv, model.offline, id, it.title) }
-                        sync.loaded(url)
+                        sync.loaded(shownFrame)
                         web = wv
                     },
                 )
@@ -253,8 +270,13 @@ fun PageScreen(model: AppModel, nav: Nav, id: String, fragment: String? = null) 
                 StatusLine(waitingLabel(sync.waiting), Modifier.align(Alignment.BottomCenter).background(cardColor, CircleShape))
             }
             val shown = error ?: sync.notice
-            if ((url != null || copy != null) && shown != null) {
-                ErrorText(shown, Modifier.align(Alignment.TopCenter).padding(8.dp))
+            Column(Modifier.align(Alignment.TopCenter), horizontalAlignment = Alignment.CenterHorizontally) {
+                if ((url != null || copy != null) && shown != null) ErrorText(shown, Modifier.padding(8.dp))
+                if (sync.unstored) ErrorText(UNSTORED, Modifier.padding(8.dp))
+                if (sync.held > 0) Row(Modifier.padding(8.dp).background(cardColor, CircleShape), verticalAlignment = Alignment.CenterVertically) {
+                    StatusLine(heldLabel(sync.held), Modifier.weight(1f, fill = false))
+                    TextButton({ scope.launch { sync.discardHeld() } }) { Text("Discard") }
+                }
             }
         }
     }
@@ -264,6 +286,13 @@ fun PageScreen(model: AppModel, nav: Nav, id: String, fragment: String? = null) 
         Sheet.Comments -> CommentsSheet(model, p) { sheet = null }
         Sheet.Versions -> VersionsSheet(model, p, onOpen = { v -> sheet = null; nav.push(Screen.VersionPreview(p, v)) }) { sheet = null }
         null -> {}
+    }
+
+    asked?.let { e ->
+        ConfirmRestore(e, onDismiss = { asked = null }) { confirm ->
+            asked = null
+            restore(confirm)
+        }
     }
 
     renaming?.let { title ->

@@ -39,7 +39,9 @@ class OrganizeTest {
     @Test fun tasksAndFormKindsHaveLabelsAndFilters() {
         assertEquals("Tasks", Page("p", "T", 1, Person("a@x.test"), Role.Owner, Visibility.Team, updatedAt = java.time.Instant.EPOCH, kind = "tasks").kindLabel)
         assertEquals("Form", Page("p", "T", 1, Person("a@x.test"), Role.Owner, Visibility.Team, updatedAt = java.time.Instant.EPOCH, kind = "form").kindLabel)
-        assertTrue(PAGE_KINDS.containsAll(listOf("tasks" to "Tasks", "form" to "Form")))
+        assertEquals("Dashboard", Page("p", "T", 1, Person("a@x.test"), Role.Owner, Visibility.Team, updatedAt = java.time.Instant.EPOCH, kind = "dashboard").kindLabel)
+        assertEquals("Database", Page("p", "T", 1, Person("a@x.test"), Role.Owner, Visibility.Team, updatedAt = java.time.Instant.EPOCH, kind = "db").kindLabel)
+        assertTrue(PAGE_KINDS.containsAll(listOf("tasks" to "Tasks", "form" to "Form", "dashboard" to "Dashboard", "db" to "Database")))
     }
 
     @Test fun filterBuildsQuery() = runTest {

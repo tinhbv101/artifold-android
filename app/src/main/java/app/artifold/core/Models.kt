@@ -77,6 +77,8 @@ data class Page(
         "doc" -> "Doc"
         "tasks" -> "Tasks"
         "form" -> "Form"
+        "dashboard" -> "Dashboard"
+        "db" -> "Database"
         else -> null
     }
 }
@@ -101,12 +103,15 @@ data class SavedView(val id: Long, val name: String, val query: String)
 data class FrameUrl(val url: String, @SerialName("refresh_after_ms") val refreshAfterMs: Long)
 
 /** `GET /pages/{id}` returns the page fields and the frame URL in one flat object. */
-data class PageDetail(val page: Page, val frameUrl: String, val refreshAfterMs: Long)
+data class PageDetail(val page: Page, val frameUrl: String, val refreshAfterMs: Long, val shell: Boolean = false) {
+    val frame get() = Frame(frameUrl, page.version, page.kind, shell)
+}
 
 @Serializable
 internal data class FrameFields(
     @SerialName("frame_url") val frameUrl: String,
     @SerialName("refresh_after_ms") val refreshAfterMs: Long,
+    val shell: Boolean = false,
 )
 
 @Serializable
@@ -176,21 +181,36 @@ data class Notification(
     @SerialName("created_at") val createdAt: Time,
     val read: Boolean = false,
 ) {
-    /** Same wording as the web activity page; task and review notices are in English. */
     val line: String get() {
-        val who = actorName.ifBlank { "Ai đó" }
         val someone = actorName.ifBlank { "Someone" }
         return when (kind) {
             "assign" -> "$someone assigned you a task in $pageTitle"
             "due" -> "A task of yours is due soon in $pageTitle"
             "review_request" -> "$someone asked you to review $pageTitle"
             "review_decision" -> "$someone answered your review request on $pageTitle"
-            "mention" -> "$who nhắc bạn trong $pageTitle"
-            "reply" -> "$who trả lời bình luận trong $pageTitle"
-            "share" -> "$who chia sẻ $pageTitle với bạn"
-            else -> "$who bình luận trong $pageTitle"
+            "suggest" -> "$someone suggested an edit in $pageTitle"
+            "version" -> "$someone published a new version of $pageTitle"
+            "audience" -> "$someone widened access on the parent page, so more people can open $pageTitle"
+            "retention" -> "$pageTitle moves to the trash on $ref because it has not been edited for a long time"
+            "automation" -> listOf("Automation: ${ref.drop(1)}", pageTitle).filter { it.isNotBlank() }.joinToString(" \u2014 ")
+            "mention" -> "$someone mentioned you in $pageTitle"
+            "reply" -> "$someone replied to a comment in $pageTitle"
+            "share" -> "$someone shared $pageTitle with you"
+            else -> "$someone commented in $pageTitle"
         }
     }
+}
+
+enum class Snooze(val wire: String, val label: String) {
+    Hour("1h", "Snooze for 1 hour"),
+    Tomorrow("tomorrow", "Snooze until tomorrow morning"),
+    NextWeek("next_week", "Snooze until Monday morning"),
+}
+
+enum class Watch(val wire: String, val label: String, val done: String) {
+    Follow("watch", "Follow this page", "You now follow this page."),
+    Mute("mute", "Mute this page", "This page is muted."),
+    Default("default", "Default notifications", "This page is back to default notifications."),
 }
 
 @Serializable

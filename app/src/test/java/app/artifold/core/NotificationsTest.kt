@@ -115,6 +115,32 @@ class NotificationsTest {
         assertEquals("Someone assigned you a task in Plan", note("assign", actor = " ").line)
     }
 
+    @Test fun newerKindsHaveEnglishLines() {
+        assertEquals("Ann suggested an edit in Plan", note("suggest").line)
+        assertEquals("Ann published a new version of Plan", note("version", ref = "v3").line)
+        assertEquals("Ann widened access on the parent page, so more people can open Plan", note("audience").line)
+        assertEquals("Plan moves to the trash on 2027-01-05 because it has not been edited for a long time", note("retention", ref = "2027-01-05").line)
+        assertEquals("Automation: Card is late \u2014 Plan", note("automation", ref = "aCard is late").line)
+        assertEquals("Automation: Rule paused", note("automation", title = "", ref = "pRule paused").line)
+    }
+
+    @Test fun snoozeAndWatchRequests() = runTest {
+        enqueue("""{"unread":2,"snoozed_until":"2026-12-23T08:00:00Z"}""")
+        api.snooze(7, Snooze.Tomorrow)
+        val snooze = server.takeRequest()
+        assertEquals("POST", snooze.method)
+        assertEquals("/api/v1/notifications/snooze", snooze.path)
+        assertEquals("""{"id":7,"preset":"tomorrow"}""", snooze.body.readUtf8())
+        enqueue("""{"mode":"mute"}""")
+        api.setWatch("p1", Watch.Mute)
+        val watch = server.takeRequest()
+        assertEquals("PUT", watch.method)
+        assertEquals("/api/v1/pages/p1/watch", watch.path)
+        assertEquals("""{"mode":"mute"}""", watch.body.readUtf8())
+        assertEquals(listOf("1h", "tomorrow", "next_week"), Snooze.entries.map { it.wire })
+        assertEquals(listOf("watch", "mute", "default"), Watch.entries.map { it.wire })
+    }
+
     @Test fun taskAndReviewRefsOpenCardAndReview() {
         assertEquals("card=card:1", refFragment("kcard:1"))
         assertEquals("review", refFragment("r3"))
@@ -146,13 +172,13 @@ class NotificationsTest {
         assertEquals("""{"platform":"fcm","token":"tok-1"}""", del.body.readUtf8())
     }
 
-    @Test fun vietnameseLinePerKind() {
-        assertEquals("Ann nhắc bạn trong Plan", note("mention").line)
-        assertEquals("Ann trả lời bình luận trong Plan", note("reply").line)
-        assertEquals("Ann bình luận trong Plan", note("comment").line)
-        assertEquals("Ann chia sẻ Plan với bạn", note("share").line)
-        assertEquals("Ai đó nhắc bạn trong Plan", note("mention", actor = "").line)
-        assertEquals("Ai đó bình luận trong Plan", note("comment", actor = "  ").line)
+    @Test fun commentAndShareLines() {
+        assertEquals("Ann mentioned you in Plan", note("mention").line)
+        assertEquals("Ann replied to a comment in Plan", note("reply").line)
+        assertEquals("Ann commented in Plan", note("comment").line)
+        assertEquals("Ann shared Plan with you", note("share").line)
+        assertEquals("Someone mentioned you in Plan", note("mention", actor = "").line)
+        assertEquals("Someone commented in Plan", note("comment", actor = "  ").line)
     }
 
     @Test fun refFragments() {

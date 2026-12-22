@@ -72,6 +72,26 @@ class ApiClientTest {
         assertEquals("Hello", d.page.title)
         assertEquals("https://c.example.com/t/abc/index.html", d.frameUrl)
         assertEquals(600000L, d.refreshAfterMs)
+        assertEquals(Frame("https://c.example.com/t/abc/index.html", 3, null, shell = false), d.frame)
+    }
+
+    @Test fun pageDetailSaysWhetherTheFrameIsAShell() = runTest {
+        enqueue(pageJson.dropLast(1) + ""","kind":"doc","shell":true,"frame_url":"https://c.example.com/t/abc/index.html","refresh_after_ms":600000}""")
+        assertEquals(Frame("https://c.example.com/t/abc/index.html", 3, "doc", shell = true), api.page("p1").frame)
+    }
+
+    @Test fun restoreThatWidensAccessAsksThenConfirmsWithTheServersValue() = runTest {
+        enqueue("""{"error":"x","added_users":3,"added_pages":2,"confirm":"h4sh"}""", 409)
+        val e = runCatching { api.restore("p1") }.exceptionOrNull() as AccessGrowsException
+        assertEquals("h4sh", e.confirm)
+        assertEquals("Restoring gives 3 people new or higher access, on 2 pages.", e.message)
+        assertEquals("Restoring gives 1 person new or higher access, on 1 page.", AccessGrowsException(1, 1, "h").message)
+        assertEquals("", server.takeRequest().body.readUtf8())
+        enqueue(pageJson)
+        assertEquals("p1", api.restore("p1", e.confirm).id)
+        assertEquals("""{"confirm":"h4sh"}""", server.takeRequest().body.readUtf8())
+        enqueue("""{"error":"page changed","current_version":4}""", 409)
+        assertEquals(409, (runCatching { api.restore("p1") }.exceptionOrNull() as ApiException).status)
     }
 
     @Test fun unauthorizedClearsTokenAndNotifies() = runTest {

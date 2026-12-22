@@ -10,6 +10,8 @@ val PAGE_KINDS = listOf(
     "doc" to "Doc",
     "tasks" to "Tasks",
     "form" to "Form",
+    "dashboard" to "Dashboard",
+    "db" to "Database",
     "plain" to "Plain page",
 )
 

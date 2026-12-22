@@ -8,17 +8,20 @@ import android.os.PersistableBundle
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.core.content.FileProvider
+import app.artifold.core.AccessGrowsException
 import app.artifold.core.MAX_DOWNLOAD_BYTES
 import app.artifold.core.freshDir
 import app.artifold.core.tooLarge
@@ -103,6 +106,15 @@ fun shareText(ctx: Context, subject: String, text: String) = ctx.startActivity(
         Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, subject).putExtra(Intent.EXTRA_TEXT, text),
         null,
     ),
+)
+
+@Composable
+fun ConfirmRestore(asked: AccessGrowsException, onDismiss: () -> Unit, onConfirm: (String) -> Unit) = AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Restore this page?") },
+    text = { Text(asked.message.orEmpty()) },
+    confirmButton = { TextButton({ onConfirm(asked.confirm) }) { Text("Restore") } },
+    dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
 )
 
 @Composable

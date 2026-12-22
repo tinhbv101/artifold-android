@@ -29,6 +29,10 @@ import kotlin.coroutines.resumeWithException
 class UnauthorizedException : Exception("Your session has ended. Please sign in again.")
 class ApiException(val status: Int, message: String) : Exception(message)
 
+class AccessGrowsException(users: Int, pages: Int, val confirm: String) : Exception(
+    "Restoring gives $users ${if (users == 1) "person" else "people"} new or higher access, on $pages ${if (pages == 1) "page" else "pages"}.",
+)
+
 /** Client for `/api/v1`. Auth is the bearer token only; OkHttp keeps no cookies by default. */
 class ApiClient(
     val baseUrl: HttpUrl,
@@ -113,6 +117,10 @@ class ApiClient(
                 throw UnauthorizedException()
             }
             if (!resp.isSuccessful) {
+                if (resp.code == 409) {
+                    runCatching { json.decodeFromString<AudienceR>(bytes.decodeToString()) }.getOrNull()
+                        ?.let { throw AccessGrowsException(it.users, it.pages, it.confirm) }
+                }
                 val msg = runCatching { json.decodeFromString<JsonObject>(bytes.decodeToString())["error"]?.jsonPrimitive?.content }.getOrNull()
                 throw ApiException(resp.code, msg ?: "Request failed (${resp.code})")
             }
@@ -176,7 +184,7 @@ class ApiClient(
     suspend fun page(id: String): PageDetail {
         val text = send("GET", listOf("pages", id))
         val f = json.decodeFromString<FrameFields>(text)
-        return PageDetail(json.decodeFromString(text), f.frameUrl, f.refreshAfterMs)
+        return PageDetail(json.decodeFromString(text), f.frameUrl, f.refreshAfterMs, f.shell)
     }
 
     suspend fun frameUrl(id: String): FrameUrl = call("GET", "pages", id, "frame-url")
@@ -193,7 +201,8 @@ class ApiClient(
     suspend fun restoreVersion(id: String, v: Int): Page = call("POST", "pages", id, "versions", v.toString(), "restore")
     suspend fun rename(id: String, title: String): Page = call("PATCH", "pages", id, body = jsonBody("title" to title))
     suspend fun trash(id: String) { send("DELETE", listOf("pages", id)) }
-    suspend fun restore(id: String): Page = call("POST", "pages", id, "restore")
+    suspend fun restore(id: String, confirm: String? = null): Page =
+        call("POST", "pages", id, "restore", body = confirm?.let { jsonBody("confirm" to it) })
     suspend fun setPinned(id: String, on: Boolean) { send(if (on) "PUT" else "DELETE", listOf("pages", id, "pin")) }
 
     suspend fun comments(id: String): List<Comment> = call<CommentsR>("GET", "pages", id, "comments").comments
@@ -225,6 +234,12 @@ class ApiClient(
     suspend fun markPageRead(pageId: String): Int = readNotes(JsonObject(mapOf("page_id" to JsonPrimitive(pageId))))
     private suspend fun readNotes(body: JsonObject): Int =
         call<UnreadR>("POST", "notifications", "read", body = body.toString().toRequestBody(jsonType)).unread
+
+    suspend fun snooze(id: Long, preset: Snooze) {
+        val body = JsonObject(mapOf("id" to JsonPrimitive(id), "preset" to JsonPrimitive(preset.wire)))
+        send("POST", listOf("notifications", "snooze"), body = body.toString().toRequestBody(jsonType))
+    }
+    suspend fun setWatch(pageId: String, mode: Watch) { send("PUT", listOf("pages", pageId, "watch"), body = jsonBody("mode" to mode.wire)) }
 
     suspend fun registerPush(platform: String, token: String) {
         send("POST", listOf("push", "devices"), body = jsonBody("platform" to platform, "token" to token))
@@ -264,6 +279,11 @@ class ApiClient(
     }
 }
 
+@Serializable private class AudienceR(
+    @kotlinx.serialization.SerialName("added_users") val users: Int,
+    @kotlinx.serialization.SerialName("added_pages") val pages: Int,
+    val confirm: String,
+)
 @Serializable private class UnreadR(val unread: Int)
 @Serializable private class TagsR(val tags: List<Tag> = emptyList())
 @Serializable private class FoldersR(val folders: List<Folder> = emptyList())

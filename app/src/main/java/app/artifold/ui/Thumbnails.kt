@@ -12,10 +12,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.automirrored.outlined.ListAlt
+import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.DesignServices
 import androidx.compose.material.icons.outlined.Draw
+import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.TableChart
 import androidx.compose.material.icons.outlined.ViewKanban
 import androidx.compose.material3.Icon
@@ -109,5 +111,7 @@ internal fun thumbIcon(page: Page): ImageVector? = if (page.thumbUrl != null) nu
     page.kind == "doc" -> Icons.Outlined.Description
     page.kind == "tasks" -> Icons.Outlined.ViewKanban
     page.kind == "form" -> Icons.AutoMirrored.Outlined.ListAlt
+    page.kind == "dashboard" -> Icons.Outlined.Dashboard
+    page.kind == "db" -> Icons.Outlined.Storage
     else -> Icons.AutoMirrored.Outlined.Article
 }

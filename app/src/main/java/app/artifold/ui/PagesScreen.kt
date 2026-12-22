@@ -61,6 +61,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.artifold.AppModel
+import app.artifold.core.AccessGrowsException
 import app.artifold.core.ApiClient
 import app.artifold.core.OfflineEntry
 import app.artifold.core.Page
@@ -81,6 +82,7 @@ fun PagesScreen(model: AppModel, nav: Nav) {
     var facets by remember { mutableStateOf(Facets()) }
     var refreshing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var asked by remember { mutableStateOf<Pair<String, AccessGrowsException>?>(null) }
     val scope = rememberCoroutineScope()
     val grid = rememberLazyGridState()
     val tab = filter.tab
@@ -109,6 +111,25 @@ fun PagesScreen(model: AppModel, nav: Nav) {
         attempt { facets = Facets(model.api.tags(), model.api.folders(), model.api.views()) }
     }
 
+    suspend fun restore(id: String, confirm: String? = null) {
+        try {
+            model.api.restore(id, confirm)
+        } catch (e: AccessGrowsException) {
+            asked = id to e
+        }
+    }
+
+    asked?.let { (id, e) ->
+        ConfirmRestore(e, onDismiss = { asked = null }) { confirm ->
+            asked = null
+            scope.launch {
+                val failed = attempt { restore(id, confirm) }
+                load()
+                error = failed ?: error
+            }
+        }
+    }
+
     val heading = when (tab) {
         PageTab.Mine -> "Your pages"
         PageTab.Shared -> "Shared with you"
@@ -122,7 +143,7 @@ fun PagesScreen(model: AppModel, nav: Nav) {
             PaperTopBar(heading, actions = {
                 IconButton(onClick = { nav.push(Screen.Activity) }) {
                     BadgedBox(badge = { if (model.unread > 0) Badge { Text(if (model.unread > 99) "99+" else "${model.unread}") } }) {
-                        Icon(Icons.Outlined.Notifications, if (model.unread > 0) "Hoạt động, ${model.unread} chưa đọc" else "Hoạt động")
+                        Icon(Icons.Outlined.Notifications, if (model.unread > 0) "Activity, ${model.unread} unread" else "Activity")
                     }
                 }
                 IconButton(onClick = { nav.push(Screen.Settings) }) { Icon(Icons.Outlined.AccountCircle, "Settings") }
@@ -187,7 +208,7 @@ fun PagesScreen(model: AppModel, nav: Nav) {
                                     when (action) {
                                         CardAction.Pin -> model.togglePin(page.id, !page.pinned)
                                         CardAction.Trash -> model.api.trash(page.id)
-                                        CardAction.Restore -> model.api.restore(page.id)
+                                        CardAction.Restore -> restore(page.id)
                                     }
                                 }
                                 load()
