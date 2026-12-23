@@ -29,8 +29,11 @@ import kotlin.coroutines.resumeWithException
 class UnauthorizedException : Exception("Your session has ended. Please sign in again.")
 class ApiException(val status: Int, message: String) : Exception(message)
 
-class AccessGrowsException(users: Int, pages: Int, val confirm: String) : Exception(
+open class ConfirmNeededException(message: String, val confirm: String) : Exception(message)
+
+class AccessGrowsException(users: Int, pages: Int, confirm: String) : ConfirmNeededException(
     "Restoring gives $users ${if (users == 1) "person" else "people"} new or higher access, on $pages ${if (pages == 1) "page" else "pages"}.",
+    confirm,
 )
 
 /** Client for `/api/v1`. Auth is the bearer token only; OkHttp keeps no cookies by default. */
@@ -42,6 +45,8 @@ class ApiClient(
     private val onUnauthorized: () -> Unit = {},
 ) {
     private val jsonType = "application/json".toMediaType()
+
+    val securityUrl: HttpUrl get() = baseUrl.newBuilder().addPathSegments("settings/passkeys").build()
 
     // A server render takes up to 30 s; shares the connection pool with [http].
     private val exportHttp by lazy { http.newBuilder().readTimeout(EXPORT_READ_TIMEOUT_MS, TimeUnit.MILLISECONDS).build() }
@@ -120,6 +125,8 @@ class ApiClient(
                 if (resp.code == 409) {
                     runCatching { json.decodeFromString<AudienceR>(bytes.decodeToString()) }.getOrNull()
                         ?.let { throw AccessGrowsException(it.users, it.pages, it.confirm) }
+                    runCatching { json.decodeFromString<ConfirmR>(bytes.decodeToString()) }.getOrNull()
+                        ?.let { throw ConfirmNeededException(it.error, it.confirm) }
                 }
                 val msg = runCatching { json.decodeFromString<JsonObject>(bytes.decodeToString())["error"]?.jsonPrimitive?.content }.getOrNull()
                 throw ApiException(resp.code, msg ?: "Request failed (${resp.code})")
@@ -218,9 +225,9 @@ class ApiClient(
     suspend fun setTeamAccess(id: String, role: String) {
         send("PUT", listOf("pages", id, "team-access"), body = jsonBody("role" to role))
     }
-    suspend fun setPublicLink(id: String, on: Boolean): String? {
+    suspend fun setPublicLink(id: String, on: Boolean, confirm: String? = null): String? {
         if (!on) { send("DELETE", listOf("pages", id, "public-link")); return null }
-        return call<PublicR>("PUT", "pages", id, "public-link").publicUrl
+        return call<PublicR>("PUT", "pages", id, "public-link", body = confirm?.let { jsonBody("confirm" to it) }).publicUrl
     }
     suspend fun emails(q: String): List<String> = call<EmailsR>("GET", "emails", query = mapOf("q" to q)).emails
 
@@ -284,6 +291,7 @@ class ApiClient(
     @kotlinx.serialization.SerialName("added_pages") val pages: Int,
     val confirm: String,
 )
+@Serializable private class ConfirmR(val error: String, val confirm: String)
 @Serializable private class UnreadR(val unread: Int)
 @Serializable private class TagsR(val tags: List<Tag> = emptyList())
 @Serializable private class FoldersR(val folders: List<Folder> = emptyList())

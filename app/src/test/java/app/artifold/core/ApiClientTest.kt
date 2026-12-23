@@ -94,6 +94,26 @@ class ApiClientTest {
         assertEquals(409, (runCatching { api.restore("p1") }.exceptionOrNull() as ApiException).status)
     }
 
+    @Test fun publicDataAsksWithTheServersTextThenResendsWithItsValue() = runTest {
+        val question = """{"error":"Anyone would see “Budget”.","confirm":"h4sh"}"""
+        enqueue(question, 409)
+        val e = runCatching { api.setPublicLink("p1", true) }.exceptionOrNull() as ConfirmNeededException
+        assertEquals("Anyone would see “Budget”.", e.message)
+        assertEquals("", server.takeRequest().body.readUtf8())
+        enqueue("""{"public_url":"https://app.example.test/p/x"}""")
+        assertEquals("https://app.example.test/p/x", api.setPublicLink("p1", true, e.confirm))
+        val again = server.takeRequest()
+        assertEquals("PUT", again.method)
+        assertEquals("/api/v1/pages/p1/public-link", again.path)
+        assertEquals("""{"confirm":"h4sh"}""", again.body.readUtf8())
+        enqueue(question, 409)
+        assertEquals("h4sh", (runCatching { api.restore("p1") }.exceptionOrNull() as ConfirmNeededException).confirm)
+    }
+
+    @Test fun securitySettingsAreOnTheServer() {
+        assertEquals(server.url("/settings/passkeys"), api.securityUrl)
+    }
+
     @Test fun unauthorizedClearsTokenAndNotifies() = runTest {
         enqueue("""{"error":"unauthorized"}""", 401)
         try {

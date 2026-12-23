@@ -97,7 +97,7 @@ class AppModel(private val app: Application, val isMock: Boolean) {
         private set
     var error by mutableStateOf<String?>(null)
     var unread by mutableIntStateOf(0)
-    /** A page to open once signed in, from a notification tap: page id and URL fragment. */
+    /** A page to open once signed in, from a notification tap: page id and URL fragment. A blank id is a note about the account. */
     var pendingPage by mutableStateOf<Pair<String, String?>?>(null)
     var theme by mutableStateOf(
         ThemeMode.entries.firstOrNull { it.name == settings.getString("theme", null) } ?: ThemeMode.System,
@@ -220,7 +220,7 @@ class AppModel(private val app: Application, val isMock: Boolean) {
     }
 
     fun openFromPush(pageId: String, ref: String?) {
-        if (pageId.isNotBlank()) pendingPage = pageId to refFragment(ref)
+        pendingPage = pageId to refFragment(ref)
     }
 
     /** True once, on Android 13+, when this server sends FCM pushes and the build has Firebase. */

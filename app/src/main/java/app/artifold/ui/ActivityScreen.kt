@@ -96,11 +96,16 @@ fun ActivityScreen(model: AppModel, nav: Nav) {
 
     LaunchedEffect(Unit) { load(shown) }
 
-    fun open(n: Notification) {
-        nav.push(Screen.Detail(n.pageId, refFragment(n.ref)))
-    }
-
     val ctx = LocalContext.current
+
+    fun open(n: Notification) {
+        nav.open(ctx, model, n.pageId, refFragment(n.ref))
+        if (n.pageId.isBlank()) scope.launch {
+            val failed = attempt { model.unread = model.api.markRead(listOf(n.id)) }
+            load(shown)
+            error = failed ?: error
+        }
+    }
 
     fun snooze(n: Notification, preset: Snooze) = scope.launch {
         val failed = attempt { model.api.snooze(n.id, preset) }

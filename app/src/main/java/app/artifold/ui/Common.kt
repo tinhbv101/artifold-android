@@ -1,10 +1,14 @@
 package app.artifold.ui
 
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.PersistableBundle
+import android.widget.Toast
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -21,7 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.core.content.FileProvider
-import app.artifold.core.AccessGrowsException
+import app.artifold.core.ConfirmNeededException
 import app.artifold.core.MAX_DOWNLOAD_BYTES
 import app.artifold.core.freshDir
 import app.artifold.core.tooLarge
@@ -29,6 +33,7 @@ import app.artifold.core.UnauthorizedException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
 import java.io.File
 import java.time.Duration
 import java.time.Instant
@@ -101,6 +106,12 @@ suspend fun shareFile(ctx: Context, name: String, mime: String?, bytes: ByteArra
     ctx.startActivity(Intent.createChooser(send, name))
 }
 
+fun openInBrowser(ctx: Context, url: HttpUrl) = try {
+    CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(ctx, Uri.parse(url.toString()))
+} catch (_: ActivityNotFoundException) {
+    Toast.makeText(ctx, "No browser is installed.", Toast.LENGTH_SHORT).show()
+}
+
 fun shareText(ctx: Context, subject: String, text: String) = ctx.startActivity(
     Intent.createChooser(
         Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, subject).putExtra(Intent.EXTRA_TEXT, text),
@@ -109,11 +120,11 @@ fun shareText(ctx: Context, subject: String, text: String) = ctx.startActivity(
 )
 
 @Composable
-fun ConfirmRestore(asked: AccessGrowsException, onDismiss: () -> Unit, onConfirm: (String) -> Unit) = AlertDialog(
+fun ConfirmDialog(title: String, action: String, asked: ConfirmNeededException, onDismiss: () -> Unit, onConfirm: (String) -> Unit) = AlertDialog(
     onDismissRequest = onDismiss,
-    title = { Text("Restore this page?") },
+    title = { Text(title) },
     text = { Text(asked.message.orEmpty()) },
-    confirmButton = { TextButton({ onConfirm(asked.confirm) }) { Text("Restore") } },
+    confirmButton = { TextButton({ onConfirm(asked.confirm) }) { Text(action) } },
     dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
 )
 

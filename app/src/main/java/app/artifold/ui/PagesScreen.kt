@@ -61,7 +61,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.artifold.AppModel
-import app.artifold.core.AccessGrowsException
+import app.artifold.core.ConfirmNeededException
 import app.artifold.core.ApiClient
 import app.artifold.core.OfflineEntry
 import app.artifold.core.Page
@@ -82,7 +82,7 @@ fun PagesScreen(model: AppModel, nav: Nav) {
     var facets by remember { mutableStateOf(Facets()) }
     var refreshing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var asked by remember { mutableStateOf<Pair<String, AccessGrowsException>?>(null) }
+    var asked by remember { mutableStateOf<Pair<String, ConfirmNeededException>?>(null) }
     val scope = rememberCoroutineScope()
     val grid = rememberLazyGridState()
     val tab = filter.tab
@@ -114,13 +114,13 @@ fun PagesScreen(model: AppModel, nav: Nav) {
     suspend fun restore(id: String, confirm: String? = null) {
         try {
             model.api.restore(id, confirm)
-        } catch (e: AccessGrowsException) {
+        } catch (e: ConfirmNeededException) {
             asked = id to e
         }
     }
 
     asked?.let { (id, e) ->
-        ConfirmRestore(e, onDismiss = { asked = null }) { confirm ->
+        ConfirmDialog("Restore this page?", "Restore", e, onDismiss = { asked = null }) { confirm ->
             asked = null
             scope.launch {
                 val failed = attempt { restore(id, confirm) }

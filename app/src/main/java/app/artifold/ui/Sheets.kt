@@ -53,6 +53,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.artifold.AppModel
 import app.artifold.core.Comment
+import app.artifold.core.ConfirmNeededException
 import app.artifold.core.Page
 import app.artifold.core.Sharing
 import app.artifold.core.Version
@@ -181,10 +182,25 @@ fun ShareSheet(model: AppModel, page: Page, onDismiss: () -> Unit) {
     var role by remember { mutableStateOf("viewer") }
     var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
+    var asked by remember { mutableStateOf<ConfirmNeededException?>(null) }
     val appLink = model.api.baseUrl.newBuilder().addPathSegment("a").addPathSegment(page.id).build().toString()
 
     suspend fun load() { error = attempt { sharing = model.api.sharing(page.id) } }
     fun act(block: suspend () -> Unit) = scope.launch { error = attempt(block); load() }
+    fun publicLink(on: Boolean, confirm: String? = null) = act {
+        try {
+            model.api.setPublicLink(page.id, on, confirm)
+        } catch (e: ConfirmNeededException) {
+            asked = e
+        }
+    }
+
+    asked?.let { e ->
+        ConfirmDialog("Show data to anyone with the link?", "Continue", e, onDismiss = { asked = null }) { confirm ->
+            asked = null
+            publicLink(true, confirm)
+        }
+    }
 
     LaunchedEffect(Unit) { if (canShare) load() }
     LaunchedEffect(email) {
@@ -234,7 +250,7 @@ fun ShareSheet(model: AppModel, page: Page, onDismiss: () -> Unit) {
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Public link", Modifier.weight(1f))
-                        Switch(s.publicUrl != null, { on -> act { model.api.setPublicLink(page.id, on) } })
+                        Switch(s.publicUrl != null, { on -> publicLink(on) })
                     }
                 }
                 s.publicUrl?.let { url ->

@@ -48,7 +48,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import app.artifold.AppModel
-import app.artifold.core.AccessGrowsException
+import app.artifold.core.ConfirmNeededException
 import app.artifold.core.ApiClient
 import app.artifold.core.ApiException
 import app.artifold.core.OFFLINE_EDIT_KINDS
@@ -91,7 +91,7 @@ fun PageScreen(model: AppModel, nav: Nav, id: String, fragment: String? = null) 
     // Saveable so returning from another screen does not reopen the sheet the deep link asked for.
     var sheet by rememberSaveable { mutableStateOf(if (fragment == "comments") Sheet.Comments else null) }
     var menu by remember { mutableStateOf(false) }
-    var asked by remember { mutableStateOf<AccessGrowsException?>(null) }
+    var asked by remember { mutableStateOf<ConfirmNeededException?>(null) }
     var renaming by remember { mutableStateOf<String?>(null) }
     val exportGate = remember { DownloadGate(cooldownMs = 0) }
     val sync = remember(id) { PageSync(model, id) }
@@ -132,7 +132,7 @@ fun PageScreen(model: AppModel, nav: Nav, id: String, fragment: String? = null) 
         try {
             model.api.restore(id, confirm)
             load()
-        } catch (e: AccessGrowsException) {
+        } catch (e: ConfirmNeededException) {
             asked = e
         }
     }
@@ -289,7 +289,7 @@ fun PageScreen(model: AppModel, nav: Nav, id: String, fragment: String? = null) 
     }
 
     asked?.let { e ->
-        ConfirmRestore(e, onDismiss = { asked = null }) { confirm ->
+        ConfirmDialog("Restore this page?", "Restore", e, onDismiss = { asked = null }) { confirm ->
             asked = null
             restore(confirm)
         }

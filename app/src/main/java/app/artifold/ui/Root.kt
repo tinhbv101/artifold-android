@@ -1,6 +1,7 @@
 package app.artifold.ui
 
 import android.Manifest
+import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -16,6 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import app.artifold.AppModel
 import app.artifold.core.Page
 import app.artifold.core.Version
@@ -39,6 +41,9 @@ class Nav {
     fun push(s: Screen) = stack.add(s)
     fun pop() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
     fun replaceTop(s: Screen) { stack[stack.lastIndex] = s }
+    fun open(ctx: Context, model: AppModel, pageId: String, fragment: String?) {
+        if (pageId.isBlank()) openInBrowser(ctx, model.api.securityUrl) else push(Screen.Detail(pageId, fragment))
+    }
 }
 
 @Composable
@@ -55,6 +60,7 @@ fun Root(model: AppModel) {
 @Composable
 private fun SignedIn(model: AppModel) {
     val nav = remember { Nav() }
+    val ctx = LocalContext.current
     val holder = rememberSaveableStateHolder()
     BackHandler(nav.stack.size > 1) { nav.pop() }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -64,7 +70,7 @@ private fun SignedIn(model: AppModel) {
     LaunchedEffect(model.pendingPage) {
         model.pendingPage?.let { (id, fragment) ->
             model.pendingPage = null
-            nav.push(Screen.Detail(id, fragment))
+            nav.open(ctx, model, id, fragment)
         }
     }
     val top = nav.top

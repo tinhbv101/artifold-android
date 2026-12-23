@@ -56,6 +56,7 @@ private fun JsonObject.text(name: String) = (get(name) as? JsonPrimitive)?.conte
 private fun recordOf(op: JsonElement) = op.jsonObject.let { RecordKey(it.text("coll"), it.text("id")) }
 
 private fun alreadyIn(record: JsonObject?, coll: String, ops: List<JsonObject>): Boolean {
+    if (ops.any { "op_id" in it }) return false
     var after = record
     for (op in ops) {
         after = when (op.text("op")) {

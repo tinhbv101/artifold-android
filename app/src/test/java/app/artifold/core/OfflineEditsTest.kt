@@ -224,6 +224,28 @@ class OfflineEditsTest {
         assertEquals(0, heldAfter("null", set, patch, delete))
     }
 
+    @Test fun editsWithAnOpIdAreNeverJudgedByContent() {
+        val set = """{"op":"set","coll":"blocks","id":"r","data":{"a":1},"op_id":"t.1.x"}"""
+        val patch = """{"op":"patch","coll":"blocks","id":"r","fields":{"a":1}}"""
+        assertEquals(1, heldAfter("""{"a":1}""", set))
+        assertEquals(2, heldAfter("""{"a":1}""", set, patch))
+    }
+
+    @Test fun splitAndJoinAreStoredAndResentInOrderUnchanged() {
+        val made = ops(
+            """{"op":"patch","coll":"blocks","id":"a","fields":{"text":"one two"},"base":{"text":null},"op_id":"t.1.x","seen":7}""",
+            """{"op":"split","coll":"blocks","id":"a","to":"b","offset":3,"data":{"at":1.5},"base":{"text":"one two"},"op_id":"t.2.x","seen":7}""",
+            """{"op":"join","coll":"blocks","id":"b","to":"a","base":{"text":" two"},"op_id":"t.3.x","seen":7}""",
+        )
+        val e = edits(ops())
+        e.step(status(live = true, edit = true))
+        assertEquals(SyncAction.Save(made), e.step(status(live = false, edit = true, *made.map { it.toString() }.toTypedArray())))
+        val store = PendingOpsStore(tmp.root)
+        assertTrue(store.save("p1", e.toStore()))
+        assertEquals(SyncAction.Replay(made), OfflineEdits(frame, store.load("p1")).step(status(live = true, edit = true)))
+        assertTrue(replayScript(made, url).contains("c.send($made)"))
+    }
+
     @Test fun authorAndTimeTheServerSetsOnCommentsDoNotCount() {
         val set = """{"op":"set","coll":"comments","id":"r","data":{"text":"hi","by":"","uid":0,"at":5}}"""
         assertEquals(0, heldAfter("""{"text":"hi","by":"Ann","uid":7,"at":9}""", set, coll = "comments"))
