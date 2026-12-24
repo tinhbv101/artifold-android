@@ -270,7 +270,7 @@ class ApiClient(
     suspend fun removeMember(email: String) { send("DELETE", listOf("admin", "whitelist", email)) }
 
     companion object {
-        val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
+        val json = Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInputValues = true }
         const val THUMB_MAX_BYTES = 2 * 1024 * 1024
         private const val MAX_ERROR_BYTES = 64L * 1024
         const val EXPORT_READ_TIMEOUT_MS = 60_000L

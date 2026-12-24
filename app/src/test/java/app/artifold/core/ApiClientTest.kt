@@ -57,11 +57,12 @@ class ApiClientTest {
     }
 
     @Test fun decodesThumbRevAndKeysCacheByIt() = runTest {
-        enqueue("""{"pages":[${pageJson.dropLast(1)},"kind":"board","thumb_rev":1765360000},$pageJson]}""")
+        enqueue("""{"pages":[${pageJson.dropLast(1)},"kind":"board","thumb_rev":1765360000},$pageJson,${pageJson.dropLast(1)},"thumb_rev":null}]}""")
         val pages = api.pages(PageTab.Mine, "")
         assertEquals(1765360000L, pages[0].thumbRev)
         assertEquals("p1@3@1765360000", pages[0].thumbKey)
         assertEquals(0L, pages[1].thumbRev)
+        assertEquals(0L, pages[2].thumbRev)
         assertEquals("p1@3@0", pages[1].thumbKey)
     }
 
