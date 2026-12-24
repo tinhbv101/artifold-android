@@ -34,7 +34,7 @@ Everything the web app does:
 - **Sign in with Google** in a Custom Tab (PKCE). The session token is sealed with an AES-GCM
   key held in the Android Keystore.
 
-Built with Kotlin, Jetpack Compose, Material 3 (paper theme), OkHttp and kotlinx.serialization.
+Built with Kotlin, Jetpack Compose, Material 3, OkHttp and kotlinx.serialization.
 minSdk 26, target and compile SDK 36, application ID `app.artifold`.
 
 ## Build and run
